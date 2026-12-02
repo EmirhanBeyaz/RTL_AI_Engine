@@ -1,8 +1,8 @@
-.venv/
+/.venv
 .codex/
 .agents/
 .aws/
-.tools/
+/.tools
 .cache/
 __pycache__/
 .pytest_cache/
@@ -13,7 +13,7 @@ __pycache__/
 *.gguf
 /*.pem
 /*.key
-/third_party/cv32e40p/
+/third_party/cv32e40p
 /artifacts/*
 !/artifacts/README.md
 !/artifacts/published/
