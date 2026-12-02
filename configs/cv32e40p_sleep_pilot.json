@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "kind": "cv32e40p_sleep_event_pilot",
+  "source_lock": "cv32e40p_source.lock.json",
+  "model_manifest": "cv32e40p_sleep_event_validation.json",
+  "clock_gate_manifest": "cv32e40p_clock_gate_validation.json",
+  "frontend": "slang",
+  "lint_acceptance": [
+    {
+      "trial": "reference",
+      "code": "UNUSEDPARAM",
+      "file": "third_party/cv32e40p/rtl/include/cv32e40p_pkg.sv",
+      "source_sha256": "3fee39d262ef44bff6ee00b591fe08830e5e35cdd1b9e5eb9eb06da6f6525805",
+      "max_count": 155,
+      "reason": "Pinned package constants unused by the isolated cluster=0 sleep block; retain every diagnostic."
+    },
+    {
+      "trial": "reference",
+      "code": "UNUSEDSIGNAL",
+      "file": "third_party/cv32e40p/rtl/cv32e40p_sleep_unit.sv",
+      "source_sha256": "1cf012a83b54472931ad9944e7774e311222641a0aa026229c19467f90bf5448",
+      "max_count": 5,
+      "reason": "Pinned COREV_CLUSTER=0 disables four cluster-only inputs and p_elw_busy_q; no functional-port diagnostics accepted beyond this exact source/count."
+    },
+    {
+      "trial": "reference",
+      "code": "COMBDLY",
+      "file": "third_party/cv32e40p/bhv/cv32e40p_sim_clock_gate.sv",
+      "source_sha256": "6ae2e47b98f8129b67a05494826002d3db71f80a89e9caf038c197df1d548759",
+      "max_count": 1,
+      "reason": "Pinned upstream simulation latch uses nonblocking updates; Verilator is lint only, settled event proof and original-source Icarus replay are required. No ASIC/STA approval."
+    },
+    {
+      "trial": "generic_gate",
+      "code": "UNUSEDPARAM",
+      "file": "third_party/cv32e40p/rtl/include/cv32e40p_pkg.sv",
+      "source_sha256": "3fee39d262ef44bff6ee00b591fe08830e5e35cdd1b9e5eb9eb06da6f6525805",
+      "max_count": 155,
+      "reason": "Pinned package constants unused by the isolated cluster=0 sleep block; retain every diagnostic."
+    },
+    {
+      "trial": "generic_gate",
+      "code": "UNUSEDSIGNAL",
+      "file": "third_party/cv32e40p/rtl/cv32e40p_sleep_unit.sv",
+      "source_sha256": "1cf012a83b54472931ad9944e7774e311222641a0aa026229c19467f90bf5448",
+      "max_count": 5,
+      "reason": "Pinned COREV_CLUSTER=0 disables four cluster-only inputs and p_elw_busy_q; no functional-port diagnostics accepted beyond this exact source/count."
+    },
+    {
+      "trial": "synchronous_reset",
+      "code": "UNUSEDPARAM",
+      "file": "third_party/cv32e40p/rtl/include/cv32e40p_pkg.sv",
+      "source_sha256": "3fee39d262ef44bff6ee00b591fe08830e5e35cdd1b9e5eb9eb06da6f6525805",
+      "max_count": 155,
+      "reason": "Pinned package constants unused by the isolated cluster=0 sleep block; retain every diagnostic."
+    },
+    {
+      "trial": "synchronous_reset",
+      "code": "UNUSEDSIGNAL",
+      "file": "platforms/cv32e40p/variants/sleep_synchronous_reset.sv",
+      "source_sha256": "16cd2b4751be2ac68fc37131e70030df644cd14dbdb240e03e3899a6aa9814b3",
+      "max_count": 5,
+      "reason": "Pinned COREV_CLUSTER=0 disables four cluster-only inputs and p_elw_busy_q; no functional-port diagnostics accepted beyond this exact source/count."
+    },
+    {
+      "trial": "nonsticky_fetch",
+      "code": "UNUSEDPARAM",
+      "file": "third_party/cv32e40p/rtl/include/cv32e40p_pkg.sv",
+      "source_sha256": "3fee39d262ef44bff6ee00b591fe08830e5e35cdd1b9e5eb9eb06da6f6525805",
+      "max_count": 155,
+      "reason": "Pinned package constants unused by the isolated cluster=0 sleep block; retain every diagnostic."
+    },
+    {
+      "trial": "nonsticky_fetch",
+      "code": "UNUSEDSIGNAL",
+      "file": "platforms/cv32e40p/variants/sleep_nonsticky_fetch.sv",
+      "source_sha256": "85aa6e87c739949c8d59e03056b4f966103798cd38fd47aaa35219bbcb1b1f5c",
+      "max_count": 5,
+      "reason": "Pinned COREV_CLUSTER=0 disables four cluster-only inputs and p_elw_busy_q; no functional-port diagnostics accepted beyond this exact source/count."
+    },
+    {
+      "trial": "wake_requires_busy",
+      "code": "UNUSEDPARAM",
+      "file": "third_party/cv32e40p/rtl/include/cv32e40p_pkg.sv",
+      "source_sha256": "3fee39d262ef44bff6ee00b591fe08830e5e35cdd1b9e5eb9eb06da6f6525805",
+      "max_count": 155,
+      "reason": "Pinned package constants unused by the isolated cluster=0 sleep block; retain every diagnostic."
+    },
+    {
+      "trial": "wake_requires_busy",
+      "code": "UNUSEDSIGNAL",
+      "file": "platforms/cv32e40p/variants/sleep_wake_requires_busy.sv",
+      "source_sha256": "3555a09243626284e32c70dc58e7ae167a3caa8ecb419f55aba8b342f7db2cfb",
+      "max_count": 5,
+      "reason": "Pinned COREV_CLUSTER=0 disables four cluster-only inputs and p_elw_busy_q; no functional-port diagnostics accepted beyond this exact source/count."
+    }
+  ]
+}

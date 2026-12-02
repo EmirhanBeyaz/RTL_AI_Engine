@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "kind": "clock_gate_event_equivalence",
+  "name": "cv32e40p_clock_gate_validation",
+  "top": "cv32e40p_clock_gate",
+  "reference": {
+    "root": "../third_party/cv32e40p",
+    "files": ["bhv/cv32e40p_sim_clock_gate.sv"],
+    "revision": "360d272898d81806be3377193870dbf83a3ea79f"
+  },
+  "candidates": [
+    {
+      "name": "generic_model",
+      "source_set": {"root": "../platforms/cv32e40p", "files": ["cv32e40p_clock_gate.sv"]},
+      "expected_equivalence": "PASS"
+    },
+    {
+      "name": "unlatched_enable",
+      "source_set": {"root": "../platforms/cv32e40p/variants", "files": ["clock_gate_unlatched.sv"]},
+      "expected_equivalence": "FAIL"
+    },
+    {
+      "name": "scan_override_missing",
+      "source_set": {"root": "../platforms/cv32e40p/variants", "files": ["clock_gate_scan_and.sv"]},
+      "expected_equivalence": "FAIL"
+    },
+    {
+      "name": "transparent_high_latch",
+      "source_set": {"root": "../platforms/cv32e40p/variants", "files": ["clock_gate_high_latch.sv"]},
+      "expected_equivalence": "FAIL"
+    }
+  ],
+  "signals": {"clock": "clk_i", "enable": "en_i", "scan": "scan_cg_en_i", "output": "clk_o"},
+  "reference_lint_acceptance": {
+    "schema_version": 1,
+    "code": "COMBDLY",
+    "file": "bhv/cv32e40p_sim_clock_gate.sv",
+    "source_sha256": "6ae2e47b98f8129b67a05494826002d3db71f80a89e9caf038c197df1d548759",
+    "max_count": 1,
+    "reason": "Upstream simulation-only latch uses a nonblocking update. CG-A retains the exact source, checks settled event semantics with clk2fflogic, and replays original RTL with Icarus; Verilator is lint only. This does not approve ASIC mapping or timing."
+  },
+  "proof_context": {
+    "schema_version": 1,
+    "model": "transparent_low_clock_gate_four_phase",
+    "clock_pattern": [0, 0, 1, 1],
+    "enable_scan_changes": "stable_clock_only",
+    "sampling": "after_settle_each_microstep",
+    "comparison_start": "after_first_low_observation",
+    "dut_initial_state": "unconstrained",
+    "root_clock": "free_running",
+    "fairness": "none",
+    "latency_cycles": 0
+  },
+  "limits": {"timeout_seconds": 60, "formal_depth": 24}
+}

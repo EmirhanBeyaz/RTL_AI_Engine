@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "kind": "cv32e40p_conditional_role_pilot",
+  "normalized": {
+    "path": "artifacts/gated_clock_closure/development/20261127/helpers_feedback_width_112322_c9a9fb6f/normalized.json",
+    "sha256": "418b69eda259f0e52b4d081946543cc3ba190f915a6d0cf5fd181f15e3b8d3da"
+  },
+  "normalization_binding": {
+    "path": "artifacts/gated_clock_closure/development/20261127/helpers_feedback_width_112322_c9a9fb6f/input_binding.json",
+    "sha256": "26b20390ed302608fe9c528cc6744d5ccbcdd56e1541f4ba876f841451d34900"
+  },
+  "paired": {
+    "path": "artifacts/cross_model_history/runs/20261127T085339Z_97c902da/paired/first_binding.json",
+    "sha256": "994e611507ceda0f2afc51fb9acd851e68d4dc9ca381a181da1afe148f7ebee7"
+  },
+  "modules": {
+    "gold": "gold_dut",
+    "gate": "gate_dut"
+  },
+  "depth": 12,
+  "cover_depth": 24,
+  "timeout_seconds": 60,
+  "targets": [
+    {
+      "name": "latch_data",
+      "cell": "$flatten\\core_i.\\sleep_unit_i.\\core_clock_gate_i.$6",
+      "role": "D"
+    },
+    {
+      "name": "gated_clock",
+      "cell": "$flatten\\core_i.\\cs_registers_i.$driver$dcsr_q.cause",
+      "role": "CLK"
+    }
+  ]
+}

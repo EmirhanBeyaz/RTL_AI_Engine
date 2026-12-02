@@ -1,0 +1,55 @@
+{
+  "schema_version": 2,
+  "name": "cv32e40p_popcnt_ppa_validation",
+  "top": "cv32e40p_popcnt",
+  "design_kind": "combinational",
+  "frontend": "slang",
+  "reference": {
+    "root": "../third_party/cv32e40p",
+    "files": [
+      "rtl/cv32e40p_popcnt.sv"
+    ],
+    "revision": "360d272898d81806be3377193870dbf83a3ea79f"
+  },
+  "candidates": [
+    {
+      "name": "operand_order_control",
+      "overrides": {
+        "rtl/cv32e40p_popcnt.sv": "../platforms/cv32e40p/variants/popcnt_operand_order.sv"
+      },
+      "expected_equivalence": "PASS"
+    },
+    {
+      "name": "incorrect_lsb_control",
+      "overrides": {
+        "rtl/cv32e40p_popcnt.sv": "../platforms/cv32e40p/variants/popcnt_incorrect.sv"
+      },
+      "expected_equivalence": "FAIL"
+    }
+  ],
+  "parameters": {},
+  "limits": {
+    "timeout_seconds": 120,
+    "formal_depth": 10
+  },
+  "measurement": {
+    "technology": "technology/nangate45_typical.json",
+    "sdc": "constraints/combinational_10ns.sdc",
+    "clock": {
+      "name": "virtual_io",
+      "port": null,
+      "period_ns": 10.0
+    },
+    "mapping": {
+      "driving_cell": "BUF_X1",
+      "load_ff": 5.0,
+      "target_delay_ps": 10000
+    },
+    "objective": {
+      "metric": "standard_cell_area_um2",
+      "max_delay_ns": 5.0,
+      "min_worst_slack_ns": 0.0,
+      "min_hold_slack_ns": 0.0
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "name": "alu4_ppa_validation",
+  "top": "alu4",
+  "design_kind": "combinational",
+  "reference": "../benchmarks/alu4/reference.sv",
+  "candidates": [
+    {
+      "name": "shared_arithmetic",
+      "path": "../benchmarks/alu4/shared_arithmetic.sv",
+      "expected_equivalence": "PASS"
+    },
+    {
+      "name": "shift_bug",
+      "path": "../benchmarks/alu4/incorrect_shift.sv",
+      "expected_equivalence": "FAIL"
+    }
+  ],
+  "parameters": {},
+  "limits": {
+    "timeout_seconds": 120,
+    "formal_depth": 10
+  },
+  "measurement": {
+    "technology": "technology/nangate45_typical.json",
+    "sdc": "constraints/combinational_10ns.sdc",
+    "clock": {
+      "name": "virtual_io",
+      "port": null,
+      "period_ns": 10.0
+    },
+    "mapping": {
+      "driving_cell": "BUF_X1",
+      "load_ff": 5.0,
+      "target_delay_ps": 10000
+    },
+    "objective": {
+      "metric": "standard_cell_area_um2",
+      "max_delay_ns": 5.0,
+      "min_worst_slack_ns": 0.0,
+      "min_hold_slack_ns": 0.0
+    }
+  }
+}

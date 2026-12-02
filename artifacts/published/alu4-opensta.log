@@ -1,0 +1,267 @@
+OpenSTA 3.1.0 4af3c13079 Copyright (c) 2026, Parallax Software, Inc.
+License GPLv3: GNU GPL version 3 <http://gnu.org/licenses/gpl.html>
+
+This is free software, and you are free to change and redistribute it
+under certain conditions; type `show_copying' for details. 
+This program comes with ABSOLUTELY NO WARRANTY; for details type `show_warranty'.
+ time 1ns
+ capacitance 1fF
+ resistance 1kohm
+ voltage 1v
+ current 1mA
+ power 1nW
+ distance 1um
+Startpoint: op[2] (input port clocked by virtual_io)
+Endpoint: y[3] (output port clocked by virtual_io)
+Path Group: virtual_io
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock virtual_io (rise edge)
+   0.000000    0.000000   clock network delay (ideal)
+   0.200000    0.200000 v input external delay
+   0.000000    0.200000 v op[2] (in)
+   0.059658    0.259658 v _072_/Z (BUF_X1)
+   0.094019    0.353677 ^ _093_/ZN (NOR3_X1)
+   0.057585    0.411262 ^ _097_/ZN (XNOR2_X1)
+   0.061285    0.472547 ^ _098_/Z (XOR2_X1)
+   0.009118    0.481665 v _099_/ZN (INV_X1)
+   0.016393    0.498057 ^ _102_/ZN (NAND2_X1)
+   0.016119    0.514177 v _106_/ZN (AOI21_X1)
+   0.043084    0.557261 ^ _108_/ZN (AOI21_X1)
+   0.041772    0.599033 ^ _110_/ZN (XNOR2_X1)
+   0.035132    0.634165 v _111_/ZN (OAI211_X1)
+   0.000000    0.634165 v y[3] (out)
+               0.634165   data arrival time
+
+  10.000000   10.000000   clock virtual_io (rise edge)
+   0.000000   10.000000   clock network delay (ideal)
+  -0.050000    9.950000   clock uncertainty
+   0.000000    9.950000   clock reconvergence pessimism
+  -0.200000    9.750000   output external delay
+               9.750000   data required time
+-----------------------------------------------------------------
+               9.750000   data required time
+              -0.634165   data arrival time
+-----------------------------------------------------------------
+               9.115835   slack (MET)
+
+
+Startpoint: op[2] (input port clocked by virtual_io)
+Endpoint: y[2] (output port clocked by virtual_io)
+Path Group: virtual_io
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock virtual_io (rise edge)
+   0.000000    0.000000   clock network delay (ideal)
+   0.200000    0.200000 v input external delay
+   0.000000    0.200000 v op[2] (in)
+   0.059658    0.259658 v _072_/Z (BUF_X1)
+   0.094019    0.353677 ^ _093_/ZN (NOR3_X1)
+   0.036691    0.390368 v _097_/ZN (XNOR2_X1)
+   0.065848    0.456215 v _098_/Z (XOR2_X1)
+   0.014782    0.470998 ^ _099_/ZN (INV_X1)
+   0.013441    0.484439 v _102_/ZN (NAND2_X1)
+   0.031532    0.515971 v _134_/ZN (AND3_X1)
+   0.078596    0.594568 v _135_/ZN (OR3_X1)
+   0.025909    0.620477 ^ _143_/ZN (NAND3_X1)
+   0.000000    0.620477 ^ y[2] (out)
+               0.620477   data arrival time
+
+  10.000000   10.000000   clock virtual_io (rise edge)
+   0.000000   10.000000   clock network delay (ideal)
+  -0.050000    9.950000   clock uncertainty
+   0.000000    9.950000   clock reconvergence pessimism
+  -0.200000    9.750000   output external delay
+               9.750000   data required time
+-----------------------------------------------------------------
+               9.750000   data required time
+              -0.620477   data arrival time
+-----------------------------------------------------------------
+               9.129523   slack (MET)
+
+
+Startpoint: op[2] (input port clocked by virtual_io)
+Endpoint: y[1] (output port clocked by virtual_io)
+Path Group: virtual_io
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock virtual_io (rise edge)
+   0.000000    0.000000   clock network delay (ideal)
+   0.200000    0.200000 v input external delay
+   0.000000    0.200000 v op[2] (in)
+   0.059658    0.259658 v _072_/Z (BUF_X1)
+   0.094019    0.353677 ^ _093_/ZN (NOR3_X1)
+   0.036691    0.390368 v _097_/ZN (XNOR2_X1)
+   0.065848    0.456215 v _098_/Z (XOR2_X1)
+   0.051857    0.508072 v _132_/Z (XOR2_X1)
+   0.052285    0.560357 ^ _133_/ZN (OAI211_X1)
+   0.000000    0.560357 ^ y[1] (out)
+               0.560357   data arrival time
+
+  10.000000   10.000000   clock virtual_io (rise edge)
+   0.000000   10.000000   clock network delay (ideal)
+  -0.050000    9.950000   clock uncertainty
+   0.000000    9.950000   clock reconvergence pessimism
+  -0.200000    9.750000   output external delay
+               9.750000   data required time
+-----------------------------------------------------------------
+               9.750000   data required time
+              -0.560357   data arrival time
+-----------------------------------------------------------------
+               9.189643   slack (MET)
+
+
+Startpoint: b[0] (input port clocked by virtual_io)
+Endpoint: y[0] (output port clocked by virtual_io)
+Path Group: virtual_io
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock virtual_io (rise edge)
+   0.000000    0.000000   clock network delay (ideal)
+   0.200000    0.200000 ^ input external delay
+   0.000000    0.200000 ^ b[0] (in)
+   0.054781    0.254781 ^ _138_/Z (BUF_X1)
+   0.019175    0.273956 v _144_/ZN (INV_X1)
+   0.018223    0.292178 ^ _118_/ZN (NAND2_X1)
+   0.035708    0.327886 ^ _120_/ZN (AND2_X1)
+   0.015323    0.343209 v _121_/ZN (AOI221_X1)
+   0.069517    0.412726 ^ _123_/ZN (AOI211_X1)
+   0.027588    0.440314 v _124_/ZN (NAND2_X1)
+   0.000000    0.440314 v y[0] (out)
+               0.440314   data arrival time
+
+  10.000000   10.000000   clock virtual_io (rise edge)
+   0.000000   10.000000   clock network delay (ideal)
+  -0.050000    9.950000   clock uncertainty
+   0.000000    9.950000   clock reconvergence pessimism
+  -0.200000    9.750000   output external delay
+               9.750000   data required time
+-----------------------------------------------------------------
+               9.750000   data required time
+              -0.440314   data arrival time
+-----------------------------------------------------------------
+               9.309687   slack (MET)
+
+
+Startpoint: a[0] (input port clocked by virtual_io)
+Endpoint: y[0] (output port clocked by virtual_io)
+Path Group: virtual_io
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock virtual_io (rise edge)
+   0.000000    0.000000   clock network delay (ideal)
+   0.000000    0.000000 ^ input external delay
+   0.000000    0.000000 ^ a[0] (in)
+   0.016026    0.016026 v _114_/ZN (OAI22_X1)
+   0.022921    0.038947 ^ _124_/ZN (NAND2_X1)
+   0.000000    0.038947 ^ y[0] (out)
+               0.038947   data arrival time
+
+   0.000000    0.000000   clock virtual_io (rise edge)
+   0.000000    0.000000   clock network delay (ideal)
+   0.000000    0.000000   clock reconvergence pessimism
+   0.000000    0.000000   output external delay
+               0.000000   data required time
+-----------------------------------------------------------------
+               0.000000   data required time
+              -0.038947   data arrival time
+-----------------------------------------------------------------
+               0.038947   slack (MET)
+
+
+Startpoint: b[2] (input port clocked by virtual_io)
+Endpoint: y[2] (output port clocked by virtual_io)
+Path Group: virtual_io
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock virtual_io (rise edge)
+   0.000000    0.000000   clock network delay (ideal)
+   0.000000    0.000000 ^ input external delay
+   0.000000    0.000000 ^ b[2] (in)
+   0.016025    0.016025 v _137_/ZN (OAI22_X1)
+   0.025374    0.041398 ^ _143_/ZN (NAND3_X1)
+   0.000000    0.041398 ^ y[2] (out)
+               0.041398   data arrival time
+
+   0.000000    0.000000   clock virtual_io (rise edge)
+   0.000000    0.000000   clock network delay (ideal)
+   0.000000    0.000000   clock reconvergence pessimism
+   0.000000    0.000000   output external delay
+               0.000000   data required time
+-----------------------------------------------------------------
+               0.000000   data required time
+              -0.041398   data arrival time
+-----------------------------------------------------------------
+               0.041398   slack (MET)
+
+
+Startpoint: b[3] (input port clocked by virtual_io)
+Endpoint: y[3] (output port clocked by virtual_io)
+Path Group: virtual_io
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock virtual_io (rise edge)
+   0.000000    0.000000   clock network delay (ideal)
+   0.000000    0.000000 ^ input external delay
+   0.000000    0.000000 ^ b[3] (in)
+   0.025862    0.025862 v _105_/ZN (NAND3_X1)
+   0.029478    0.055340 ^ _111_/ZN (OAI211_X1)
+   0.000000    0.055340 ^ y[3] (out)
+               0.055340   data arrival time
+
+   0.000000    0.000000   clock virtual_io (rise edge)
+   0.000000    0.000000   clock network delay (ideal)
+   0.000000    0.000000   clock reconvergence pessimism
+   0.000000    0.000000   output external delay
+               0.000000   data required time
+-----------------------------------------------------------------
+               0.000000   data required time
+              -0.055340   data arrival time
+-----------------------------------------------------------------
+               0.055340   slack (MET)
+
+
+Startpoint: op[1] (input port clocked by virtual_io)
+Endpoint: y[1] (output port clocked by virtual_io)
+Path Group: virtual_io
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock virtual_io (rise edge)
+   0.000000    0.000000   clock network delay (ideal)
+   0.000000    0.000000 ^ input external delay
+   0.000000    0.000000 ^ op[1] (in)
+   0.041106    0.041106 ^ _092_/ZN (OR2_X1)
+   0.029508    0.070614 v _133_/ZN (OAI211_X1)
+   0.000000    0.070614 v y[1] (out)
+               0.070614   data arrival time
+
+   0.000000    0.000000   clock virtual_io (rise edge)
+   0.000000    0.000000   clock network delay (ideal)
+   0.000000    0.000000   clock reconvergence pessimism
+   0.000000    0.000000   output external delay
+               0.000000   data required time
+-----------------------------------------------------------------
+               0.000000   data required time
+              -0.070614   data arrival time
+-----------------------------------------------------------------
+               0.070614   slack (MET)
+
+
+worst slack max 9.115835
+PPA_STA_COMPLETED

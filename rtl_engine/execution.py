@@ -1,0 +1,134 @@
+"""Shared command execution and provenance helpers."""
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import signal
+import shutil
+import subprocess
+import time
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+
+class ExecutionStopped(RuntimeError):
+    def __init__(self, status):
+        super().__init__(status)
+        self.status = status
+
+
+class ExecutionBudget:
+    def __init__(self, deadline, cancel):
+        self.deadline = deadline
+        self.cancel = cancel
+
+    def check(self):
+        if self.cancel.is_set():
+            raise ExecutionStopped("CANCELLED")
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise ExecutionStopped("TIMEOUT")
+        return remaining
+
+
+_budget = ContextVar("eda_execution_budget", default=None)
+
+
+@contextmanager
+def execution_budget(budget):
+    token = _budget.set(budget)
+    try:
+        yield
+    finally:
+        _budget.reset(token)
+
+
+def _terminate_group(process):
+    # Include descendants still running after their group leader exits.
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, sig)
+        except ProcessLookupError:
+            break
+        if sig == signal.SIGTERM:
+            try:
+                process.wait(timeout=0.25)
+            except subprocess.TimeoutExpired:
+                pass
+    process.wait()
+
+def save_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
+
+
+def sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def run_command(command, cwd, log, timeout=120, *, env=None, measure_resources=False):
+    """Never invoke a shell; keep raw output and terminate the whole process group."""
+    command = [str(arg) for arg in command]
+    log.parent.mkdir(parents=True, exist_ok=True)
+    result = {"command": command, "cwd": str(cwd), "log": str(log),
+              "executable": shutil.which(command[0], path=env.get("PATH") if env else None),
+              "timeout_seconds": timeout, "started_utc": datetime.now(timezone.utc).isoformat()}
+    start = time.monotonic()
+    budget = _budget.get()
+    stopped = None
+    process = None
+    launched = command
+    resource_log = log.with_suffix(".resources.txt")
+    if measure_resources:
+        launched = ["/usr/bin/time", "-f", "user_seconds %U\nsystem_seconds %S\nmax_rss_kib %M", "-o", str(resource_log), *command]
+        result["resource_monitor"] = "/usr/bin/time; child process accounting"
+    with log.open("w") as output:
+        try:
+            if budget is not None:
+                budget.check()
+            process = subprocess.Popen(launched, cwd=cwd, stdout=output,
+                                       stderr=subprocess.STDOUT, shell=False, start_new_session=True, env=env)
+            try:
+                if budget is None:
+                    result["returncode"] = process.wait(timeout=timeout)
+                else:
+                    deadline = start + timeout
+                    while True:
+                        remaining = min(budget.check(), deadline - time.monotonic())
+                        if remaining <= 0:
+                            raise subprocess.TimeoutExpired(command, timeout)
+                        try:
+                            result["returncode"] = process.wait(timeout=min(0.1, remaining))
+                            break
+                        except subprocess.TimeoutExpired:
+                            continue
+                    budget.check()
+                result["status"] = "PASS" if process.returncode == 0 else "ERROR"
+            except subprocess.TimeoutExpired:
+                _terminate_group(process)
+                result.update(status="TIMEOUT", returncode=process.returncode)
+            except BaseException:
+                _terminate_group(process)
+                raise
+        except ExecutionStopped as error:
+            stopped = error
+            result.update(status=error.status, returncode=process.returncode if process is not None else None)
+        except OSError as error:
+            output.write(str(error) + "\n")
+            result.update(status="ERROR", returncode=None, error=str(error))
+    result["duration_seconds"] = round(time.monotonic() - start, 6)
+    if measure_resources:
+        resources = {}
+        if resource_log.is_file():
+            for line in resource_log.read_text().splitlines():
+                words = line.split()
+                if len(words) == 2 and words[0] in {"user_seconds", "system_seconds", "max_rss_kib"}:
+                    resources[words[0]] = float(words[1])
+        result["resources"] = resources if len(resources) == 3 else {"status": "UNAVAILABLE", "reason": "Resource monitor did not complete"}
+    save_json(log.with_suffix(".command.json"), result)
+    if stopped is not None:
+        raise stopped
+    return result
+

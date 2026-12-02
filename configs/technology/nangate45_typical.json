@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "name": "Nangate45",
+  "version": "NangateOpenCellLibrary revision 1.0 (2011-02-10)",
+  "source_url": "https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts",
+  "source_revision": "64939f3717ad7c694199ba04cb98924b98022868",
+  "liberty_path": "../../.tools/nangate45/NangateOpenCellLibrary_typical.lib",
+  "liberty_sha256": "8d540a4d4cf6d09d27c87ad067857a9c0c2eeb023ab7a56e058cd3113db4e9b1",
+  "pvt": {
+    "process": 1.0,
+    "voltage_v": 1.1,
+    "temperature_c": 25.0
+  },
+  "area_unit": "um2"
+}

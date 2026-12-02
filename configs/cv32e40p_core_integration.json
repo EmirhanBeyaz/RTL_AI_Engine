@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "cv32e40p_core_integration_feasibility",
+  "source_lock": "cv32e40p_source.lock.json",
+  "decoder_pilot": "cv32e40p_decoder_pilot.json",
+  "sleep_pilot": "cv32e40p_sleep_pilot.json",
+  "timeout_seconds": 60,
+  "top": "cv32e40p_top",
+  "root_clock": "clk_i",
+  "reset": "rst_ni",
+  "sleep_instance": "cv32e40p_top/core_i/sleep_unit_i",
+  "decoder_instance": "cv32e40p_top/core_i/if_stage_i/compressed_decoder_i",
+  "parameters": {
+    "FPU": 0,
+    "COREV_PULP": 0,
+    "COREV_CLUSTER": 0,
+    "ZFINX": 0,
+    "NUM_MHPMCOUNTERS": 1,
+    "FPU_ADDMUL_LAT": 0,
+    "FPU_OTHERS_LAT": 0
+  }
+}

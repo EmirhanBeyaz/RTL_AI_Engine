@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "runtime": {
+    "release": "b12753",
+    "asset_url": "https://github.com/ggml-org/llama.cpp/releases/download/b12753/llama-b12753-bin-ubuntu-x64.tar.gz",
+    "archive": ".tools/llama-b12753/cpu.tar.gz",
+    "sha256": "8c1c8afba5d2b93bddeda7b08f514f0267036ad7e73b0a5a8dc5a16392ccb723",
+    "server": ".tools/llama-b12753/llama-b12753/llama-server"
+  },
+  "model": {
+    "repository": "Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF",
+    "url": "https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/f86cb2c/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+    "file": ".tools/demo-models/qwen-coder-1.5b-q4_k_m.gguf",
+    "sha256": "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046",
+    "license": "Apache-2.0",
+    "alias": "qwen-coder-demo"
+  }
+}

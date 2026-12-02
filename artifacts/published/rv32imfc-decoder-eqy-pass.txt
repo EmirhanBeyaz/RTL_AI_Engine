@@ -1,0 +1,58 @@
+EQY 15:32:05 [trials/candidate_0001/eqy] read_gold: starting process "yosys -ql trials/candidate_0001/eqy/gold.log trials/candidate_0001/eqy/gold.ys"
+EQY 15:32:05 [trials/candidate_0001/eqy] read_gold: finished (returncode=0)
+EQY 15:32:05 [trials/candidate_0001/eqy] read_gate: starting process "yosys -ql trials/candidate_0001/eqy/gate.log trials/candidate_0001/eqy/gate.ys"
+EQY 15:32:05 [trials/candidate_0001/eqy] read_gate: finished (returncode=0)
+EQY 15:32:05 [trials/candidate_0001/eqy] combine: starting process "yosys -ql trials/candidate_0001/eqy/combine.log trials/candidate_0001/eqy/combine.ys"
+EQY 15:32:05 [trials/candidate_0001/eqy] combine: finished (returncode=0)
+EQY 15:32:05 [trials/candidate_0001/eqy] partition: starting process "cd trials/candidate_0001/eqy; yosys -ql partition.log partition.ys"
+EQY 15:32:06 [trials/candidate_0001/eqy] partition: finished (returncode=0)
+EQY 15:32:06 [trials/candidate_0001/eqy] run: starting process "make -C trials/candidate_0001/eqy -f strategies.mk"
+EQY 15:32:06 [trials/candidate_0001/eqy] run: make: Entering directory '<workspace>/artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/bf49a2c935284628ad4bb725fb1647aa/runs/20261202T123203Z_78c09facc98048059bb949e8b2583b0d/trials/candidate_0001/eqy'
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Running strategy 'simple' on 'cv32e40p_compressed_decoder.illegal_instr_o'..
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Proved equivalence of partition 'cv32e40p_compressed_decoder.illegal_instr_o' using strategy 'simple'
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Running strategy 'simple' on 'cv32e40p_compressed_decoder.instr_o.0'..
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Proved equivalence of partition 'cv32e40p_compressed_decoder.instr_o.0' using strategy 'simple'
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Running strategy 'simple' on 'cv32e40p_compressed_decoder.instr_o.10'..
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Proved equivalence of partition 'cv32e40p_compressed_decoder.instr_o.10' using strategy 'simple'
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Running strategy 'simple' on 'cv32e40p_compressed_decoder.instr_o.14'..
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Proved equivalence of partition 'cv32e40p_compressed_decoder.instr_o.14' using strategy 'simple'
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Running strategy 'simple' on 'cv32e40p_compressed_decoder.instr_o.15'..
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Proved equivalence of partition 'cv32e40p_compressed_decoder.instr_o.15' using strategy 'simple'
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Running strategy 'simple' on 'cv32e40p_compressed_decoder.instr_o.19'..
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Proved equivalence of partition 'cv32e40p_compressed_decoder.instr_o.19' using strategy 'simple'
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Running strategy 'simple' on 'cv32e40p_compressed_decoder.instr_o.20'..
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Proved equivalence of partition 'cv32e40p_compressed_decoder.instr_o.20' using strategy 'simple'
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Running strategy 'simple' on 'cv32e40p_compressed_decoder.instr_o.29'..
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Proved equivalence of partition 'cv32e40p_compressed_decoder.instr_o.29' using strategy 'simple'
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Running strategy 'simple' on 'cv32e40p_compressed_decoder.instr_o.3'..
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Proved equivalence of partition 'cv32e40p_compressed_decoder.instr_o.3' using strategy 'simple'
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Running strategy 'simple' on 'cv32e40p_compressed_decoder.instr_o.30'..
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Proved equivalence of partition 'cv32e40p_compressed_decoder.instr_o.30' using strategy 'simple'
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Running strategy 'simple' on 'cv32e40p_compressed_decoder.instr_o.4'..
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Proved equivalence of partition 'cv32e40p_compressed_decoder.instr_o.4' using strategy 'simple'
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Running strategy 'simple' on 'cv32e40p_compressed_decoder.instr_o.6'..
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Proved equivalence of partition 'cv32e40p_compressed_decoder.instr_o.6' using strategy 'simple'
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Running strategy 'simple' on 'cv32e40p_compressed_decoder.is_compressed_o'..
+EQY 15:32:06 [trials/candidate_0001/eqy] run: Proved equivalence of partition 'cv32e40p_compressed_decoder.is_compressed_o' using strategy 'simple'
+EQY 15:32:06 [trials/candidate_0001/eqy] run: make -f strategies.mk summary
+EQY 15:32:06 [trials/candidate_0001/eqy] run: make[1]: Entering directory '<workspace>/artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/bf49a2c935284628ad4bb725fb1647aa/runs/20261202T123203Z_78c09facc98048059bb949e8b2583b0d/trials/candidate_0001/eqy'
+EQY 15:32:06 [trials/candidate_0001/eqy] run: make[1]: Leaving directory '<workspace>/artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/bf49a2c935284628ad4bb725fb1647aa/runs/20261202T123203Z_78c09facc98048059bb949e8b2583b0d/trials/candidate_0001/eqy'
+EQY 15:32:06 [trials/candidate_0001/eqy] run: make: Leaving directory '<workspace>/artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/bf49a2c935284628ad4bb725fb1647aa/runs/20261202T123203Z_78c09facc98048059bb949e8b2583b0d/trials/candidate_0001/eqy'
+EQY 15:32:06 [trials/candidate_0001/eqy] run: finished (returncode=0)
+EQY 15:32:06 [trials/candidate_0001/eqy] Successfully proved equivalence of partition cv32e40p_compressed_decoder.is_compressed_o
+EQY 15:32:06 [trials/candidate_0001/eqy] Successfully proved equivalence of partition cv32e40p_compressed_decoder.instr_o.30
+EQY 15:32:06 [trials/candidate_0001/eqy] Successfully proved equivalence of partition cv32e40p_compressed_decoder.instr_o.29
+EQY 15:32:06 [trials/candidate_0001/eqy] Successfully proved equivalence of partition cv32e40p_compressed_decoder.instr_o.20
+EQY 15:32:06 [trials/candidate_0001/eqy] Successfully proved equivalence of partition cv32e40p_compressed_decoder.instr_o.19
+EQY 15:32:06 [trials/candidate_0001/eqy] Successfully proved equivalence of partition cv32e40p_compressed_decoder.instr_o.15
+EQY 15:32:06 [trials/candidate_0001/eqy] Successfully proved equivalence of partition cv32e40p_compressed_decoder.instr_o.14
+EQY 15:32:06 [trials/candidate_0001/eqy] Successfully proved equivalence of partition cv32e40p_compressed_decoder.instr_o.10
+EQY 15:32:06 [trials/candidate_0001/eqy] Successfully proved equivalence of partition cv32e40p_compressed_decoder.instr_o.6
+EQY 15:32:06 [trials/candidate_0001/eqy] Successfully proved equivalence of partition cv32e40p_compressed_decoder.instr_o.4
+EQY 15:32:06 [trials/candidate_0001/eqy] Successfully proved equivalence of partition cv32e40p_compressed_decoder.instr_o.3
+EQY 15:32:06 [trials/candidate_0001/eqy] Successfully proved equivalence of partition cv32e40p_compressed_decoder.instr_o.0
+EQY 15:32:06 [trials/candidate_0001/eqy] Successfully proved equivalence of partition cv32e40p_compressed_decoder.illegal_instr_o
+EQY 15:32:06 [trials/candidate_0001/eqy] Successfully proved designs equivalent
+EQY 15:32:06 [trials/candidate_0001/eqy] summary: Elapsed clock time [H:MM:SS (secs)]: 0:00:00 (0)
+EQY 15:32:06 [trials/candidate_0001/eqy] summary: Elapsed process time [H:MM:SS (secs)]: 0:00:00 (0)
+EQY 15:32:06 [trials/candidate_0001/eqy] DONE (PASS, rc=0)

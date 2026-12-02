@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "name": "alu4_validation",
+  "top": "alu4",
+  "design_kind": "combinational",
+  "reference": "../benchmarks/alu4/reference.sv",
+  "candidates": [
+    {
+      "name": "shared_arithmetic",
+      "path": "../benchmarks/alu4/shared_arithmetic.sv",
+      "expected_equivalence": "PASS"
+    },
+    {
+      "name": "shift_bug",
+      "path": "../benchmarks/alu4/incorrect_shift.sv",
+      "expected_equivalence": "FAIL"
+    }
+  ],
+  "parameters": {},
+  "limits": {
+    "timeout_seconds": 120,
+    "formal_depth": 10
+  }
+}

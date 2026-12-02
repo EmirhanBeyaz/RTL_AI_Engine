@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "kind": "cv32e40p_decoder_integration_pilot",
+  "source_lock": "cv32e40p_source.lock.json",
+  "block_manifests": [
+    "cv32e40p_compressed_decoder_rv32imc.json",
+    "cv32e40p_compressed_decoder_rv32imfc.json",
+    "cv32e40p_compressed_decoder_zfinx.json"
+  ],
+  "integration_block": "cv32e40p_compressed_decoder_rv32imc.json",
+  "core_manifest": "cv32e40p_pilot.json",
+  "candidate": "boolean_control",
+  "target_file": "third_party/cv32e40p/rtl/cv32e40p_compressed_decoder.sv",
+  "instance_path": "cv32e40p_top/core_i/if_stage_i/compressed_decoder_i"
+}

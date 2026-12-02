@@ -1,0 +1,80 @@
+{
+  "schema_version": 2,
+  "kind": "sequential_equivalence",
+  "name": "asynchronous_counter_validation",
+  "top": "enabled_counter",
+  "reference": {
+    "root": "../benchmarks/asynchronous_counter",
+    "files": [
+      "reference.sv"
+    ]
+  },
+  "candidates": [
+    {
+      "name": "complemented_state",
+      "source_set": {
+        "root": "../benchmarks/asynchronous_counter",
+        "files": [
+          "complemented_state.sv"
+        ]
+      },
+      "expected_equivalence": "PASS"
+    },
+    {
+      "name": "synchronous_reset",
+      "source_set": {
+        "root": "../benchmarks/asynchronous_counter",
+        "files": [
+          "synchronous_reset.sv"
+        ]
+      },
+      "expected_equivalence": "FAIL"
+    }
+  ],
+  "parameters": {
+    "WIDTH": 4
+  },
+  "proof_context": {
+    "clock": {
+      "port": "clk_i",
+      "edge": "posedge"
+    },
+    "reset": {
+      "port": "rst_ni",
+      "kind": "asynchronous",
+      "active_level": 0,
+      "initial_cycles": 2,
+      "after_initial": "subject_to_timing"
+    },
+    "initial_state": "unconstrained",
+    "comparison": {
+      "outputs": [
+        "count_o"
+      ],
+      "latency_cycles": 0,
+      "sampling": "after_settle_each_microstep",
+      "start": "after_initial_reset"
+    },
+    "environment": {
+      "constant_inputs": {},
+      "other_inputs": "unconstrained_binary",
+      "fairness": "none"
+    },
+    "timing": {
+      "model": "four_phase_global_clock",
+      "clock_pattern": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "data_changes": "stable_clock_only",
+      "reset_assertion": "stable_clock_only",
+      "reset_deassertion": "stable_low_only"
+    }
+  },
+  "limits": {
+    "timeout_seconds": 60,
+    "depth": 32
+  }
+}

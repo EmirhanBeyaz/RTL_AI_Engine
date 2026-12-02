@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "kind": "cv32e40p_import_pilot",
+  "source_lock": "cv32e40p_source.lock.json",
+  "top": "cv32e40p_top",
+  "frontend": "slang",
+  "source_set": {
+    "root": "..",
+    "files": [
+      "third_party/cv32e40p/rtl/include/cv32e40p_apu_core_pkg.sv",
+      "third_party/cv32e40p/rtl/include/cv32e40p_fpu_pkg.sv",
+      "third_party/cv32e40p/rtl/include/cv32e40p_pkg.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_if_stage.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_cs_registers.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_register_file_ff.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_load_store_unit.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_id_stage.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_aligner.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_decoder.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_compressed_decoder.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_fifo.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_prefetch_buffer.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_hwloop_regs.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_mult.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_int_controller.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_ex_stage.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_alu_div.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_alu.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_ff_one.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_popcnt.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_apu_disp.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_controller.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_obi_interface.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_prefetch_controller.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_sleep_unit.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_core.sv",
+      "third_party/cv32e40p/rtl/cv32e40p_top.sv",
+      "platforms/cv32e40p/cv32e40p_clock_gate.sv"
+    ],
+    "include_dirs": [
+      "third_party/cv32e40p/rtl/include"
+    ],
+    "revision": "360d272898d81806be3377193870dbf83a3ea79f"
+  },
+  "parameters": {
+    "FPU": 0,
+    "COREV_PULP": 0,
+    "COREV_CLUSTER": 0,
+    "ZFINX": 0,
+    "NUM_MHPMCOUNTERS": 1,
+    "FPU_ADDMUL_LAT": 0,
+    "FPU_OTHERS_LAT": 0
+  },
+  "timeout_seconds": 180,
+  "block_manifest": "cv32e40p_popcnt_validation.json",
+  "scope": "Import, lint diagnostics, elaboration and generic synthesis; no core equivalence or ISA verification"
+}

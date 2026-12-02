@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "kind": "sequential_equivalence",
+  "name": "cv32e40p_obi_sequential_validation",
+  "top": "cv32e40p_obi_interface",
+  "reference": {
+    "root": "../third_party/cv32e40p",
+    "files": [
+      "rtl/cv32e40p_obi_interface.sv"
+    ],
+    "revision": "360d272898d81806be3377193870dbf83a3ea79f"
+  },
+  "candidates": [
+    {
+      "name": "boolean_control",
+      "source_set": {
+        "root": "../platforms/cv32e40p/variants",
+        "files": [
+          "obi_equivalent.sv"
+        ],
+        "revision": "360d272898d81806be3377193870dbf83a3ea79f-boolean-control"
+      },
+      "expected_equivalence": "PASS"
+    },
+    {
+      "name": "synchronous_reset_control",
+      "source_set": {
+        "root": "../platforms/cv32e40p/variants",
+        "files": [
+          "obi_synchronous_reset.sv"
+        ],
+        "revision": "360d272898d81806be3377193870dbf83a3ea79f-negative-reset-control"
+      },
+      "expected_equivalence": "FAIL"
+    }
+  ],
+  "parameters": {
+    "TRANS_STABLE": 0
+  },
+  "proof_context": {
+    "clock": {
+      "port": "clk",
+      "edge": "posedge"
+    },
+    "reset": {
+      "port": "rst_n",
+      "kind": "asynchronous",
+      "active_level": 0,
+      "initial_cycles": 2,
+      "after_initial": "subject_to_timing"
+    },
+    "initial_state": "unconstrained",
+    "comparison": {
+      "outputs": [
+        "trans_ready_o",
+        "resp_valid_o",
+        "resp_rdata_o",
+        "resp_err_o",
+        "obi_req_o",
+        "obi_addr_o",
+        "obi_we_o",
+        "obi_be_o",
+        "obi_wdata_o",
+        "obi_atop_o"
+      ],
+      "latency_cycles": 0,
+      "sampling": "after_settle_each_microstep",
+      "start": "after_initial_reset"
+    },
+    "environment": {
+      "constant_inputs": {},
+      "other_inputs": "unconstrained_binary",
+      "fairness": "none"
+    },
+    "timing": {
+      "model": "four_phase_global_clock",
+      "clock_pattern": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "data_changes": "stable_clock_only",
+      "reset_assertion": "stable_clock_only",
+      "reset_deassertion": "stable_low_only"
+    }
+  },
+  "limits": {
+    "timeout_seconds": 60,
+    "depth": 32
+  }
+}

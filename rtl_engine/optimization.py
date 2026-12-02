@@ -1,0 +1,571 @@
+"""Phase A module optimization using the existing EDARunner and measurement contracts."""
+from copy import deepcopy
+from dataclasses import asdict, dataclass, replace
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+from threading import Event
+import time
+from typing import Protocol
+from uuid import uuid4
+
+from .candidate_providers import (
+    CandidateRequest, CandidateReview, CandidateSeed, Counterexample, Feedback, Location, Proposal, ProviderError,
+)
+from .candidate_scope import module_text
+from .configuration import relative_path
+from .eda_runner import EDARunner, tool_environment
+from .execution import ExecutionBudget, ExecutionStopped, execution_budget, save_json, sha256
+from .experiment_manager import fingerprint
+from .hardware_knowledge import bind_artifacts, build_plan, capture_knowledge, write_record
+from .hierarchy import map_source_changes
+from .lint_policy import lint_accepted
+from .measurement_policy import attach
+from .model_routes import ModelRoutes
+from .source_snapshot import create_snapshot
+from .technology_measurement import delta
+
+AREA = "standard_cell_area_um2"
+ARRIVAL = "delay_ns"
+ERROR_CODES = {
+    "RESPONSE_TOO_LARGE", "FILE_UNREADABLE", "HTTP_ERROR", "INVALID_RESPONSE",
+    "LOCAL_ENDPOINT_UNAVAILABLE", "LOCAL_ONLY_UNCONFIRMED", "WORKER_EXITED", "TIMEOUT",
+    "REMOTE_ENDPOINT_UNAVAILABLE", "PROVIDER_AUTH", "PROVIDER_CREDENTIAL_MISSING",
+}
+
+
+class RankingPolicy(Protocol):
+    def score(self, trial): ...
+    def within_constraints(self, trial) -> bool: ...
+    def accepts(self, trial, reference) -> bool: ...
+    def describe(self) -> dict: ...
+
+
+@dataclass(frozen=True)
+class ConstrainedMinimum:
+    metric: str = AREA
+    max_area_um2: float | None = None
+
+    def __post_init__(self):
+        if self.metric not in (AREA, ARRIVAL):
+            raise ValueError("Unsupported optimization objective")
+        if self.metric == ARRIVAL:
+            positive(self.max_area_um2, "max_area_um2")
+        elif self.max_area_um2 is not None:
+            raise ValueError("Area cap is only supported for the timing objective")
+
+    def score(self, trial):
+        return trial["technology_measurement"]["metrics"][self.metric]
+
+    def accepts(self, trial, reference):
+        return self.within_constraints(trial) and self.score(trial) < self.score(reference) - 1e-9
+
+    def within_constraints(self, trial):
+        measured = trial["technology_measurement"]
+        return (measured["feasible"] and (self.max_area_um2 is None
+                or measured["metrics"][AREA] <= self.max_area_um2))
+
+    def describe(self):
+        return {"name": "constrained_minimum", **asdict(self)}
+
+
+def positive(value, field):
+    if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+        raise ValueError(f"{field} must be finite and positive")
+
+
+@dataclass(frozen=True)
+class Limits:
+    candidates: int
+    runtime_seconds: float
+    candidate_seconds: float
+
+    def __post_init__(self):
+        if type(self.candidates) is not int or not 1 <= self.candidates <= 1000:
+            raise ValueError("Candidate limit must be an integer from 1 to 1000")
+        positive(self.runtime_seconds, "runtime_seconds")
+        positive(self.candidate_seconds, "candidate_seconds")
+
+
+class SearchStrategy(Protocol):
+    name: str
+
+    def next_request(self, reference: CandidateRequest) -> CandidateRequest | None:
+        """Build the next provider request, or stop. Hard budgets stay with the controller."""
+
+
+class IndependentProposals:
+    name = "independent_proposals"
+
+    def next_request(self, reference):
+        return replace(reference, seed=None) if reference.seed else reference
+
+
+class RefineFromEvidence:
+    name = "refine_from_evidence"
+    uses_seed = True
+
+    def next_request(self, reference):
+        return reference
+
+
+def _replayed_counterexample(trial, ports):
+    replay = trial.get("counterexample_replay", {})
+    if trial.get("equivalence", {}).get("status") != "FAIL" or replay.get("status") != "PASS":
+        return None
+    inputs = {name for name, port in ports.items() if port["direction"] == "input"}
+    outputs = {name for name, port in ports.items() if port["direction"] == "output"}
+    result_values = replay.get("outputs")
+    if not isinstance(result_values, dict):
+        return None
+    expected, observed = result_values.get("reference"), result_values.get("candidate")
+    for names, values in ((inputs, replay.get("inputs")), (outputs, expected), (outputs, observed)):
+        if (not isinstance(values, dict) or names != set(values)
+                or any(type(v) is not int or not 0 <= v < 2 ** ports[k]["width"] for k, v in values.items())):
+            return None
+    mismatched = tuple(sorted(n for n in outputs if expected[n] != observed[n]))
+    if not mismatched or list(mismatched) != sorted(replay.get("mismatched_outputs") or []):
+        return None
+    return Counterexample(dict(replay["inputs"]), dict(expected), dict(observed), mismatched)
+
+
+def _seed(trial, snapshot, directory, target, ports):
+    if trial is None:
+        return None
+    witness = _replayed_counterexample(trial, ports) if trial["status"] == "FAIL" else None
+    measured = trial["status"] in {"VERIFIED_IMPROVEMENT", "VERIFIED_NO_IMPROVEMENT"}
+    if not (witness or measured):
+        return None
+    path = directory / snapshot.prefix / target
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != snapshot.file_hashes[target]:
+        raise ValueError("A previous candidate changed before constructing model feedback")
+    return CandidateSeed(trial["name"], snapshot.digest, data.decode("utf-8"),
+                         "repair" if witness else "refine", witness)
+
+
+def _prepare(runner, snapshot, trial):
+    name = trial["name"]
+    trial["lint"] = runner.lint(name, snapshot)
+    if lint_accepted(trial["lint"]):
+        trial["analysis"] = runner.analyze(name, snapshot)
+    else:
+        trial["analysis"] = {"status": "SKIPPED", "reason": "Lint did not pass"}
+    if trial["analysis"].get("hierarchy"):
+        graph = json.loads(Path(trial["analysis"]["hierarchy"]["path"]).read_text())
+        trial["source_change_map"] = map_source_changes(graph, trial["changed_files"])
+
+
+def _prove(runner, reference, snapshot, baseline, trial):
+    ports = baseline["analysis"]["ports"]
+    if trial["analysis"]["ports"] != ports:
+        trial["equivalence"] = {"status": "ERROR", "reason": "Port interfaces differ"}
+        return
+    name = trial["name"]
+    proof = runner.equivalent(name, reference, snapshot)
+    config_path = runner.directory / "trials" / name / "equivalence.eqy"
+    if not config_path.is_file() or sha256(config_path) != proof["config_sha256"]:
+        raise ValueError("Formal recipe artifact differs from the evaluated recipe")
+    trial["verification_binding"]["eqy_recipe"] = {
+        "path": str(config_path), "sha256": proof["config_sha256"],
+    }
+    trial["equivalence"] = proof
+    if proof["status"] == "FAIL":
+        replay = runner.replay(name, reference, snapshot, ports, proof)
+        trial["counterexample_replay"] = replay
+        if replay["status"] != "PASS":
+            proof.update(raw_status="FAIL", status=replay["status"],
+                         reason="A complete original RTL mismatch could not be replayed")
+
+
+def _evaluate(runner, reference, snapshot, baseline, trial):
+    _prepare(runner, snapshot, trial)
+    if trial["analysis"]["status"] != "PASS":
+        return next((trial[key]["status"] for key in ("lint", "analysis")
+                     if trial[key]["status"] in ("TIMEOUT", "UNKNOWN")), "ERROR")
+    if baseline is not trial:
+        _prove(runner, reference, snapshot, baseline, trial)
+        if trial["equivalence"]["status"] != "PASS":
+            return trial["equivalence"]["status"]
+    trial["synthesis"] = runner.synthesize(trial["name"], snapshot)
+    if trial["synthesis"]["status"] != "PASS":
+        return trial["synthesis"]["status"]
+    attach(runner, trial, snapshot)
+    measured = trial["technology_measurement"]
+    if measured["status"] == "ERROR" and measured.get("timing", {}).get("process_status") == "TIMEOUT":
+        return "TIMEOUT"
+    if measured["status"] != "PASS":
+        return measured["status"]
+    return "PASS" if measurement_proven(measured) else "ERROR"
+
+
+def measurement_proven(measured):
+    return (measured.get("status") == "PASS"
+            and measured.get("postmap_verification", {}).get("status") == "PASS"
+            and measured.get("artifact_binding", {}).get("status") == "PASS")
+
+
+def _trial(name, snapshot, changed):
+    return {"name": name, "source_sha256": snapshot.digest, "snapshot": snapshot.prefix,
+            "source_manifest": snapshot.as_dict(), "changed_files": changed, "eligible": False}
+
+
+def _write_report(path, report):
+    temporary = path.with_suffix(".tmp")
+    save_json(temporary, report)
+    temporary.replace(path)
+
+
+def _validate_proposal(proposal, target, top):
+    if not isinstance(proposal, Proposal) or proposal.target_file != target:
+        raise ValueError("Candidate must replace only the approved logical target file")
+    if not isinstance(proposal.label, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,79}", proposal.label):
+        raise ValueError("Invalid candidate label")
+    for value in (proposal.input_tokens, proposal.output_tokens):
+        if value is not None and (type(value) is not int or value < 0):
+            raise ValueError("Invalid token usage")
+    module_text(proposal.rtl, top, untrusted=True)
+
+
+def _provider_code(error):
+    return error.code if isinstance(error, ProviderError) and error.code in ERROR_CODES else "PROVIDER_ERROR"
+
+
+def _review_candidate(reviewer, request, rtl, event, budget, review_seconds):
+    start = time.monotonic()
+    slice_budget = ExecutionBudget(min(budget.deadline, start + review_seconds), budget.cancel)
+    try:
+        slice_budget.check()
+        review = reviewer.review(request, rtl, slice_budget)
+        slice_budget.check()
+        if not isinstance(review, CandidateReview):
+            raise ProviderError("INVALID_RESPONSE")
+        event.update(status="COMPLETED", **review.advice(),
+                     token_usage={"input": review.input_tokens, "output": review.output_tokens})
+        return review
+    except ExecutionStopped as error:
+        event["status"] = error.status
+        if error.status == "CANCELLED":
+            raise
+    except Exception as error:
+        code = _provider_code(error)
+        event.update(status="TIMEOUT" if code == "TIMEOUT" else "PROVIDER_ERROR", provider_error=code)
+    finally:
+        event["duration_seconds"] = round(time.monotonic() - start, 6)
+    return None
+
+
+def optimize(config, target_file, provider, policy: RankingPolicy, limits, store, output_root,
+             *, strategy: SearchStrategy | None = None, cancel=None, allow_remote_source=False,
+             model_routes: ModelRoutes | None = None):
+    """Evaluate independent proposals against one frozen reference and tool recipe."""
+    config = deepcopy(config)
+    target = relative_path(target_file, "optimization target")
+    if config.measurement is None or target not in config.reference.files:
+        raise ValueError("Optimization needs technology measurement and a declared target source")
+    if provider.identity.location != Location.LOCAL and allow_remote_source is not True:
+        raise ValueError("Remote provider requires explicit source sharing authorization")
+    routing = model_routes.describe(provider, allow_remote_source) if model_routes is not None else None
+    cancel = cancel if cancel is not None else Event()
+    strategy = strategy if strategy is not None else IndependentProposals()
+    run_budget = ExecutionBudget(time.monotonic() + limits.runtime_seconds, cancel)
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "_" + uuid4().hex
+    directory = Path(output_root).resolve() / run_id
+    directory.mkdir(parents=True)
+    path = directory / "results.json"
+    snapshots = {}
+    sealed = {}
+    report = {
+        "schema_version": 1, "kind": "module_optimization", "run_id": run_id,
+        "name": config.name, "top": config.top, "target_file": target,
+        "result_path": str(path), "run_directory": str(directory), "status": "RUNNING",
+        "started_utc": datetime.now(timezone.utc).isoformat(),
+        "provider": asdict(provider.identity), "source_sharing_authorized": allow_remote_source is True,
+        "policy": policy.describe(), "strategy": strategy.name,
+        "budget": asdict(limits), "attempts": [], "trials": [],
+        "ranked_candidates": [], "best": None, "optimization_success": False,
+        "formal_scope": "Combinational module and declared dependencies, binary inputs and fixed parameters",
+        "metrics_scope": "Standard-cell area and post-synthesis STA without parasitics", "power": None,
+    }
+    if routing is not None:
+        report["model_routing"] = routing
+    # The configuration is immutable for this run. Provider files are recorded per attempt.
+    config = replace(config, candidates=())
+    report["config"] = config.as_dict()
+    report["config_sha256"] = fingerprint(report["config"])
+    (directory / "input_manifest.json").write_bytes(config.path.read_bytes())
+    sealed[str(directory / "input_manifest.json")] = sha256(directory / "input_manifest.json")
+    report["automation_sha256"] = {p.name: sha256(p) for p in sorted(Path(__file__).parent.glob("*.py"))}
+    _write_report(path, report)
+    store.begin(report)
+    environment = {
+        key: value for key, value in tool_environment().items()
+        if key in {"PATH", "LANG", "LC_ALL"}
+    }
+    environment["HOME"] = str(directory)
+    runner = EDARunner(config, directory, env=environment)
+    baseline = None
+    seen = {}
+    try:
+        with execution_budget(run_budget):
+            run_budget.check()
+            reference = create_snapshot(config.reference, directory, "reference")
+            snapshots["reference"] = reference
+            reference_path = directory / reference.prefix / target
+            rtl = reference_path.read_bytes().decode("utf-8")
+            module_text(rtl, config.top, untrusted=False)
+            seen[reference.file_hashes[target]] = "reference"
+            report["reference"] = reference.as_dict()
+            report["tools"] = runner.inspect_tools()
+            if report["tools"]["status"] != "PASS":
+                raise ValueError("Required EDA tool probes failed")
+            for tool in report["tools"]["tools"].values():
+                binary = Path(tool["executable"]).resolve()
+                sealed[str(binary)] = sha256(binary)
+            report["tool_executable_sha256"] = {
+                file: digest for file, digest in sealed.items()
+                if file != str(directory / "input_manifest.json")
+            }
+            baseline = _trial("reference", reference, [])
+            report["trials"].append(baseline)
+            baseline["status"] = _evaluate(runner, reference, reference, baseline, baseline)
+            if baseline["status"] == "TIMEOUT":
+                raise ExecutionStopped("TIMEOUT")
+            if baseline["status"] != "PASS":
+                raise ValueError("Reference evaluation incomplete: " + baseline["status"])
+            report["measurement_context"] = runner.technology_backend().context()
+            analysis = baseline["analysis"]
+            knowledge = capture_knowledge(runner, reference, analysis["hierarchy"]["path"],
+                                          directory / "trials/reference/analysis.ys", analysis,
+                                          report["tools"]["tools"]["yosys"], sealed)
+            report["hardware_knowledge"] = write_record(directory, "hardware_knowledge.json", knowledge, sealed)
+            metrics = baseline["technology_measurement"]["metrics"]
+            measurement = directory / "trials/reference/technology"
+            baseline_evidence = bind_artifacts(directory, {
+                "measurement": measurement / "results.json",
+                "mapped_proof": measurement / "postmap/results.json",
+                "sta_log": measurement / "sta.log",
+            }, sealed)
+            plan = build_plan(knowledge, target, policy=report["policy"], limits=report["budget"],
+                              constraints=dict(config.measurement.objective),
+                              baseline={"area_um2": metrics[AREA], "delay_ns": metrics[ARRIVAL],
+                                        "measurement_context_sha256": baseline["technology_measurement"]["context_sha256"],
+                                        "evidence": baseline_evidence},
+                              evidence=report["hardware_knowledge"])
+            report["analysis_plan"] = write_record(directory, "analysis_plan.json", plan, sealed)
+            plan_context = {"reference_interface": analysis["ports"],
+                            "required_checks": list(plan["candidate_checks"])}
+            report["verification_contract_sha256"] = fingerprint({
+                "config": report["config_sha256"], "reference": reference.digest,
+                "source_read_recipe": runner.read_source(reference), "formal_scope": report["formal_scope"],
+                "tools": report["tool_executable_sha256"],
+                "measurement": report["measurement_context"],
+            })
+            frozen_root = directory / reference.prefix
+            frozen_sources = replace(reference.sources, root=frozen_root, members=tuple(
+                replace(member, path=frozen_root / member.relative_path) for member in reference.sources.members))
+            _write_report(path, report)
+        feedback = []
+        last_evidence_trial = None
+        prior_reviews = {}
+        metrics = baseline["technology_measurement"]["metrics"]
+        baseline_feedback = Feedback("REFERENCE", None, metrics[AREA], metrics[ARRIVAL])
+        constraints = {
+            **config.measurement.objective,
+            "optimization": report["policy"],
+            "parameters": dict(config.parameters),
+        }
+        for number in range(1, limits.candidates + 1):
+            run_budget.check()
+            start = time.monotonic()
+            seed = None
+            if last_evidence_trial and getattr(strategy, "uses_seed", False):
+                seed = _seed(last_evidence_trial, snapshots[last_evidence_trial["name"]], directory, target,
+                             baseline["analysis"]["ports"])
+            request = strategy.next_request(CandidateRequest(
+                config.top, target, rtl, reference.digest,
+                report["policy"].get("metric", "custom"), number, tuple(feedback),
+                seed=seed, constraints=constraints, baseline=baseline_feedback,
+                analysis_plan=deepcopy(plan_context),
+                prior_review=prior_reviews.get(seed.attempt) if seed else None))
+            run_budget.check()
+            if request is None:
+                report["stop_reason"] = "STRATEGY_STOP"
+                break
+            budget = ExecutionBudget(min(run_budget.deadline, start + limits.candidate_seconds), cancel)
+            name = f"candidate_{number:04d}"
+            attempt = {"number": number, "name": name, "status": "RUNNING"}
+            active_provider = provider
+            if routing is not None:
+                role = "repair" if seed and seed.counterexample and request.seed == seed else "generate"
+                if role == "repair" and model_routes.repair is not None:
+                    active_provider = model_routes.repair
+                attempt["model_call"] = {"role": role, "provider": routing["roles"][role], "status": "RUNNING"}
+            if request.seed:
+                attempt["feedback_context"] = {
+                    "purpose": request.seed.purpose, "prior_candidate": request.seed.attempt,
+                    "prior_snapshot_sha256": request.seed.snapshot_sha256,
+                    "counterexample_included": request.seed.counterexample is not None,
+                }
+            report["attempts"].append(attempt)
+            _write_report(path, report)
+            trial = None
+            exhausted = False
+            try:
+                with execution_budget(budget):
+                    call = attempt.get("model_call")
+                    call_start = time.monotonic()
+                    try:
+                        budget.check()
+                        proposal = active_provider.propose(request, budget)
+                        budget.check()
+                        if call is not None:
+                            call["status"] = "PROPOSED" if proposal is not None else "EXHAUSTED"
+                    except ExecutionStopped as error:
+                        if call is not None:
+                            call["status"] = error.status
+                        raise
+                    except Exception as error:
+                        code = _provider_code(error)
+                        attempt.update(stage="provider", provider_error=code)
+                        attempt["status"] = "TIMEOUT" if code == "TIMEOUT" else "PROVIDER_ERROR"
+                        if call is not None:
+                            call.update(status=attempt["status"], provider_error=code)
+                        continue
+                    finally:
+                        if call is not None:
+                            call["duration_seconds"] = round(time.monotonic() - call_start, 6)
+                    budget.check()
+                    if proposal is None:
+                        report["stop_reason"] = "PROVIDER_EXHAUSTED"
+                        exhausted = True
+                    else:
+                        attempt["stage"] = "candidate_validation"
+                        if call is not None and isinstance(proposal, Proposal):
+                            call["token_usage"] = {
+                                key: value if type(value) is int and value >= 0 else None
+                                for key, value in (("input", proposal.input_tokens), ("output", proposal.output_tokens))
+                            }
+                        _validate_proposal(proposal, target, config.top)
+                        data = proposal.rtl.encode("utf-8")
+                        digest = hashlib.sha256(data).hexdigest()
+                        attempt.update(label=proposal.label, target_sha256=digest,
+                                       token_usage={"input": proposal.input_tokens, "output": proposal.output_tokens})
+                        if digest in seen:
+                            attempt.update(status="DUPLICATE", duplicate_of=seen[digest])
+                            continue
+                        seen[digest] = name
+                        candidate_path = directory / "proposals" / name / Path(target).name
+                        candidate_path.parent.mkdir(parents=True)
+                        candidate_path.write_bytes(data)
+                        sources = replace(frozen_sources, members=tuple(
+                            replace(member, path=candidate_path) if member.relative_path == target else member
+                            for member in frozen_sources.members))
+                        snapshot = create_snapshot(sources, directory, name)
+                        snapshots[name] = snapshot
+                        expected = {**reference.file_hashes, target: digest}
+                        if snapshot.file_hashes != expected:
+                            raise RuntimeError("Candidate snapshot differs from approved source hashes")
+                        trial = _trial(name, snapshot, [target])
+                        trial["verification_binding"] = {
+                            "candidate_sha256": snapshot.digest, "reference_sha256": reference.digest,
+                            "contract_sha256": report["verification_contract_sha256"],
+                        }
+                        report["trials"].append(trial)
+                        attempt["stage"] = "evaluation"
+                        attempt["status"] = _evaluate(runner, reference, snapshot, baseline, trial)
+                        recipe = trial["verification_binding"].get("eqy_recipe")
+                        if recipe:
+                            sealed[recipe["path"]] = recipe["sha256"]
+                        budget.check()
+                        if attempt["status"] == "PASS":
+                            measured = trial["technology_measurement"]
+                            trial["measurement_delta"] = delta(baseline["technology_measurement"], measured)
+                            trial["within_constraints"] = bool(policy.within_constraints(trial))
+                            trial["eligible"] = bool(trial["within_constraints"] and policy.accepts(trial, baseline))
+                            attempt["status"] = "VERIFIED_IMPROVEMENT" if trial["eligible"] else "VERIFIED_NO_IMPROVEMENT"
+                        if model_routes and model_routes.reviewer and attempt["status"] in {
+                                "FAIL", "VERIFIED_IMPROVEMENT", "VERIFIED_NO_IMPROVEMENT"}:
+                            event = {"role": "review", "provider": routing["roles"]["review"], "status": "RUNNING",
+                                     "target_sha256": digest, "snapshot_sha256": snapshot.digest}
+                            attempt["review"] = event
+                            _write_report(path, report)
+                            review = _review_candidate(model_routes.reviewer, request, proposal.rtl, event,
+                                                       budget, model_routes.review_seconds)
+                            if review is not None:
+                                prior_reviews[name] = review
+            except ExecutionStopped as error:
+                attempt["status"] = error.status
+                if error.status == "CANCELLED":
+                    raise
+            except ValueError as error:
+                if attempt["stage"] != "candidate_validation":
+                    attempt["status"] = "ERROR"
+                    attempt["reason"] = str(error)
+                else:
+                    attempt.update(status="INVALID_CANDIDATE", reason=str(error))
+            except Exception:
+                attempt.update(status="ERROR", reason="Candidate evaluation could not complete")
+            finally:
+                if exhausted:
+                    if routing is None:
+                        report["attempts"].pop()
+                    else:
+                        attempt.update(status="EXHAUSTED", duration_seconds=round(time.monotonic() - start, 6))
+                else:
+                    attempt["duration_seconds"] = round(time.monotonic() - start, 6)
+                    if trial is not None:
+                        trial["status"] = attempt["status"]
+                        trial["eligible"] = attempt["status"] == "VERIFIED_IMPROVEMENT"
+                        if (trial["status"] in {"VERIFIED_IMPROVEMENT", "VERIFIED_NO_IMPROVEMENT"}
+                                or (trial["status"] == "FAIL" and _replayed_counterexample(
+                                    trial, baseline["analysis"]["ports"]))):
+                            last_evidence_trial = trial
+                    measured = (trial or {}).get("technology_measurement", {}).get("metrics", {})
+                    feedback.append(Feedback(attempt["status"], (trial or {}).get("equivalence", {}).get("status"),
+                                             measured.get(AREA), measured.get(ARRIVAL)))
+                _write_report(path, report)
+            if exhausted:
+                break
+        run_budget.check()
+        report.setdefault("stop_reason", "CANDIDATE_LIMIT")
+        report["status"] = "NO_IMPROVEMENT"
+    except ExecutionStopped as error:
+        report.update(status=error.status, stop_reason=error.status)
+    except Exception as error:
+        report.update(status="ERROR", reason=str(error))
+    try:
+        report["sources_unchanged"] = all(s.unchanged(directory) for s in snapshots.values())
+        backend = getattr(runner, "_technology_backend", None)
+        report["measurement_inputs_unchanged"] = bool(backend and backend.unchanged())
+        report["tool_and_recipe_inputs_unchanged"] = all(
+            Path(file).is_file() and sha256(Path(file)) == digest for file, digest in sealed.items())
+        if (not report["sources_unchanged"] or not report["tool_and_recipe_inputs_unchanged"]
+                or (backend and not report["measurement_inputs_unchanged"])):
+            report.update(status="ERROR", reason="First source, measurement or proof input changed")
+        if baseline and baseline.get("status") == "PASS" and report["status"] != "ERROR":
+            ranked = sorted((trial for trial in report["trials"][1:] if trial.get("within_constraints")
+                             and trial["status"] in {"VERIFIED_IMPROVEMENT", "VERIFIED_NO_IMPROVEMENT"}),
+                            key=lambda trial: (policy.score(trial), trial["name"]))
+            report["ranked_candidates"] = [trial["name"] for trial in ranked]
+            # A cancelled run keeps the verified reference, even if earlier attempts succeeded.
+            best = baseline
+            if report["status"] != "CANCELLED":
+                best = next((trial for trial in ranked if trial["eligible"]), baseline)
+            report["best"] = {"name": best["name"], "source_sha256": best["source_sha256"],
+                              "snapshot": best["snapshot"],
+                              "metrics": best["technology_measurement"]["metrics"]}
+            if best is not baseline:
+                report["optimization_success"] = True
+                if report["status"] == "NO_IMPROVEMENT":
+                    report["status"] = "IMPROVED"
+            save_json(directory / "best_source_set.json", snapshots[best["name"]].as_dict())
+    except Exception:
+        report.update(status="ERROR", best=None, optimization_success=False, reason="Result finalization failed")
+    report["finished_utc"] = datetime.now(timezone.utc).isoformat()
+    _write_report(path, report)
+    store.finish(report)
+    return report

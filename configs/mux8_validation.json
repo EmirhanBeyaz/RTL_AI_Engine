@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "name": "mux8_validation",
+  "top": "mux2",
+  "design_kind": "combinational",
+  "reference": "../benchmarks/mux2/reference.sv",
+  "candidates": [
+    {
+      "name": "bitmask",
+      "path": "../benchmarks/mux2/bitmask.sv",
+      "expected_equivalence": "PASS"
+    },
+    {
+      "name": "swapped",
+      "path": "../benchmarks/mux2/reversed_selection.sv",
+      "expected_equivalence": "FAIL"
+    }
+  ],
+  "parameters": {
+    "WIDTH": 8
+  },
+  "limits": {
+    "timeout_seconds": 120,
+    "formal_depth": 10
+  }
+}

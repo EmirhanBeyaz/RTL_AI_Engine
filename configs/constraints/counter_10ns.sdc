@@ -1,0 +1,11 @@
+# Functional single-clock model. Synchronous reset is timed as an ordinary input.
+create_clock -name core_clk -period 10.0 [get_ports clk_i]
+set_input_delay -clock core_clk -max 0.2 [get_ports {enable_i rst_ni}]
+set_input_delay -clock core_clk -min 0.0 [get_ports {enable_i rst_ni}]
+set_output_delay -clock core_clk -max 0.2 [all_outputs]
+set_output_delay -clock core_clk -min 0.0 [all_outputs]
+set_input_transition 0.05 [get_ports {enable_i rst_ni}]
+set_load 5.0 [all_outputs]
+set_clock_transition 0.05 [get_clocks core_clk]
+set_clock_uncertainty -setup 0.05 [get_clocks core_clk]
+set_clock_uncertainty -hold 0.0 [get_clocks core_clk]

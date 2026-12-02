@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/environment.sh
+exec "$RTL_ENGINE_PYTHON" -m rtl_engine "$@"

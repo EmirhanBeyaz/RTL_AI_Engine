@@ -1,0 +1,22 @@
+EQY 15:32:03 [trials/shift_bug/eqy] read_gold: starting process "yosys -ql trials/shift_bug/eqy/gold.log trials/shift_bug/eqy/gold.ys"
+EQY 15:32:03 [trials/shift_bug/eqy] read_gold: finished (returncode=0)
+EQY 15:32:03 [trials/shift_bug/eqy] read_gate: starting process "yosys -ql trials/shift_bug/eqy/gate.log trials/shift_bug/eqy/gate.ys"
+EQY 15:32:03 [trials/shift_bug/eqy] read_gate: finished (returncode=0)
+EQY 15:32:03 [trials/shift_bug/eqy] combine: starting process "yosys -ql trials/shift_bug/eqy/combine.log trials/shift_bug/eqy/combine.ys"
+EQY 15:32:03 [trials/shift_bug/eqy] combine: finished (returncode=0)
+EQY 15:32:03 [trials/shift_bug/eqy] partition: starting process "cd trials/shift_bug/eqy; yosys -ql partition.log partition.ys"
+EQY 15:32:03 [trials/shift_bug/eqy] partition: finished (returncode=0)
+EQY 15:32:03 [trials/shift_bug/eqy] run: starting process "make -C trials/shift_bug/eqy -f strategies.mk"
+EQY 15:32:03 [trials/shift_bug/eqy] run: make: Entering directory '<workspace>/artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/b52a8b1ff5604dc3b4edb8cbe6f69dfc/runs/20261202T123159Z_311b3380/trials/shift_bug/eqy'
+EQY 15:32:03 [trials/shift_bug/eqy] run: Running strategy 'simple' on 'alu4.y'..
+EQY 15:32:03 [trials/shift_bug/eqy] run: Could not prove equivalence of partition 'alu4.y' using strategy 'simple': partitions not equivalent
+EQY 15:32:03 [trials/shift_bug/eqy] run: make -f strategies.mk summary
+EQY 15:32:03 [trials/shift_bug/eqy] run: make[1]: Entering directory '<workspace>/artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/b52a8b1ff5604dc3b4edb8cbe6f69dfc/runs/20261202T123159Z_311b3380/trials/shift_bug/eqy'
+EQY 15:32:03 [trials/shift_bug/eqy] run: make[1]: Leaving directory '<workspace>/artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/b52a8b1ff5604dc3b4edb8cbe6f69dfc/runs/20261202T123159Z_311b3380/trials/shift_bug/eqy'
+EQY 15:32:03 [trials/shift_bug/eqy] run: make: Leaving directory '<workspace>/artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/b52a8b1ff5604dc3b4edb8cbe6f69dfc/runs/20261202T123159Z_311b3380/trials/shift_bug/eqy'
+EQY 15:32:03 [trials/shift_bug/eqy] run: finished (returncode=0)
+EQY 15:32:03 [trials/shift_bug/eqy] Warning: Failed to prove equivalence for 1/1 partitions:
+EQY 15:32:03 [trials/shift_bug/eqy] Failed to prove equivalence of partition alu4.y
+EQY 15:32:03 [trials/shift_bug/eqy] summary: Elapsed clock time [H:MM:SS (secs)]: 0:00:00 (0)
+EQY 15:32:03 [trials/shift_bug/eqy] summary: Elapsed process time [H:MM:SS (secs)]: 0:00:00 (0)
+EQY 15:32:03 [trials/shift_bug/eqy] DONE (FAIL, rc=2)

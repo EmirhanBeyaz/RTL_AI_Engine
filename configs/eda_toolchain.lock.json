@@ -1,0 +1,8 @@
+{
+  "release": "2026-10-25",
+  "platform": "linux-x64",
+  "url": "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/2026-10-25/oss-cad-suite-linux-x64-20261025.tgz",
+  "archive": "oss-cad-suite-linux-x64-20261025.tgz",
+  "bytes": 748742771,
+  "sha256": "4de9b4fe89a368f765aa7fc25b9f71ec9b337a54d76166eafd9e810da90f781e"
+}

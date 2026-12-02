@@ -1,0 +1,29 @@
+{
+  "schema_version": 2,
+  "name": "hierarchical_datapath_validation",
+  "top": "datapath_top",
+  "design_kind": "combinational",
+  "frontend": "slang",
+  "reference": {
+    "root": "../benchmarks/hierarchical_datapath",
+    "files": ["rtl/datapath_pkg.sv", "rtl/bitwise_unit.sv", "rtl/mix_stage.sv", "rtl/datapath_top.sv"],
+    "dependencies": ["include/datapath_options.svh"],
+    "include_dirs": ["include"],
+    "defines": {"ENABLE_XOR": 1},
+    "revision": "local-validation-v1"
+  },
+  "candidates": [
+    {
+      "name": "equivalent_bitwise",
+      "overrides": {"rtl/bitwise_unit.sv": "../benchmarks/hierarchical_datapath/variants/bitwise_equivalent.sv"},
+      "expected_equivalence": "PASS"
+    },
+    {
+      "name": "incorrect_bitwise",
+      "overrides": {"rtl/bitwise_unit.sv": "../benchmarks/hierarchical_datapath/variants/bitwise_incorrect.sv"},
+      "expected_equivalence": "FAIL"
+    }
+  ],
+  "parameters": {"WIDTH": 8},
+  "limits": {"timeout_seconds": 120, "formal_depth": 10}
+}

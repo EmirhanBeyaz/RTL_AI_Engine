@@ -1,0 +1,22 @@
+EQY 15:32:01 [trials/shared_arithmetic/eqy] read_gold: starting process "yosys -ql trials/shared_arithmetic/eqy/gold.log trials/shared_arithmetic/eqy/gold.ys"
+EQY 15:32:01 [trials/shared_arithmetic/eqy] read_gold: finished (returncode=0)
+EQY 15:32:01 [trials/shared_arithmetic/eqy] read_gate: starting process "yosys -ql trials/shared_arithmetic/eqy/gate.log trials/shared_arithmetic/eqy/gate.ys"
+EQY 15:32:01 [trials/shared_arithmetic/eqy] read_gate: finished (returncode=0)
+EQY 15:32:01 [trials/shared_arithmetic/eqy] combine: starting process "yosys -ql trials/shared_arithmetic/eqy/combine.log trials/shared_arithmetic/eqy/combine.ys"
+EQY 15:32:01 [trials/shared_arithmetic/eqy] combine: finished (returncode=0)
+EQY 15:32:01 [trials/shared_arithmetic/eqy] partition: starting process "cd trials/shared_arithmetic/eqy; yosys -ql partition.log partition.ys"
+EQY 15:32:01 [trials/shared_arithmetic/eqy] partition: finished (returncode=0)
+EQY 15:32:01 [trials/shared_arithmetic/eqy] run: starting process "make -C trials/shared_arithmetic/eqy -f strategies.mk"
+EQY 15:32:01 [trials/shared_arithmetic/eqy] run: make: Entering directory '<workspace>/artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/b52a8b1ff5604dc3b4edb8cbe6f69dfc/runs/20261202T123159Z_311b3380/trials/shared_arithmetic/eqy'
+EQY 15:32:01 [trials/shared_arithmetic/eqy] run: Running strategy 'simple' on 'alu4.y'..
+EQY 15:32:01 [trials/shared_arithmetic/eqy] run: Proved equivalence of partition 'alu4.y' using strategy 'simple'
+EQY 15:32:01 [trials/shared_arithmetic/eqy] run: make -f strategies.mk summary
+EQY 15:32:01 [trials/shared_arithmetic/eqy] run: make[1]: Entering directory '<workspace>/artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/b52a8b1ff5604dc3b4edb8cbe6f69dfc/runs/20261202T123159Z_311b3380/trials/shared_arithmetic/eqy'
+EQY 15:32:01 [trials/shared_arithmetic/eqy] run: make[1]: Leaving directory '<workspace>/artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/b52a8b1ff5604dc3b4edb8cbe6f69dfc/runs/20261202T123159Z_311b3380/trials/shared_arithmetic/eqy'
+EQY 15:32:01 [trials/shared_arithmetic/eqy] run: make: Leaving directory '<workspace>/artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/b52a8b1ff5604dc3b4edb8cbe6f69dfc/runs/20261202T123159Z_311b3380/trials/shared_arithmetic/eqy'
+EQY 15:32:01 [trials/shared_arithmetic/eqy] run: finished (returncode=0)
+EQY 15:32:01 [trials/shared_arithmetic/eqy] Successfully proved equivalence of partition alu4.y
+EQY 15:32:01 [trials/shared_arithmetic/eqy] Successfully proved designs equivalent
+EQY 15:32:01 [trials/shared_arithmetic/eqy] summary: Elapsed clock time [H:MM:SS (secs)]: 0:00:00 (0)
+EQY 15:32:01 [trials/shared_arithmetic/eqy] summary: Elapsed process time [H:MM:SS (secs)]: 0:00:00 (0)
+EQY 15:32:01 [trials/shared_arithmetic/eqy] DONE (PASS, rc=0)

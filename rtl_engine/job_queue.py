@@ -1,0 +1,144 @@
+"""Single-worker persistent queue for local EDA jobs."""
+from contextlib import closing
+from datetime import datetime, timezone
+import fcntl
+import json
+from pathlib import Path
+import sqlite3
+from threading import Condition, Event, Thread
+from uuid import uuid4
+
+from .execution import ExecutionStopped
+
+
+def utc_now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+class QueueFull(RuntimeError):
+    pass
+
+
+class JobQueue:
+    def __init__(self, root, execute, *, capacity=32):
+        self.root = Path(root).resolve()
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.database = self.root / "jobs.sqlite3"
+        self.execute = execute
+        self.capacity = capacity
+        self.changed = Condition()
+        self.stopping = False
+        self.active_id = self.active_cancel = None
+        self.lock = (self.root / "worker.lock").open("a")
+        try:
+            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with closing(self.connect()) as db, db:
+                db.execute("""CREATE TABLE IF NOT EXISTS jobs (
+                    seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, body TEXT NOT NULL,
+                    status TEXT NOT NULL, created_utc TEXT NOT NULL, started_utc TEXT, finished_utc TEXT,
+                    outcome TEXT, error_code TEXT)""")
+                db.execute("""UPDATE jobs SET status='INTERRUPTED', finished_utc=?, error_code='WORKER_RESTARTED'
+                              WHERE status IN ('RUNNING','CANCELLING')""", (utc_now(),))
+            self.thread = Thread(target=self._work, name="rtl-eda-worker")
+            self.thread.start()
+        except BlockingIOError as error:
+            self.lock.close()
+            raise ValueError("This job state directory already has an active worker") from error
+        except BaseException:
+            self.lock.close()
+            raise
+
+    def connect(self):
+        db = sqlite3.connect(self.database, timeout=10)
+        db.row_factory = sqlite3.Row
+        return db
+
+    @staticmethod
+    def _view(row):
+        if row is None:
+            raise KeyError("JOB_NOT_FOUND")
+        request = json.loads(row["body"])
+        return {"id": row["id"], "profile": request["profile"], "operation": request["operation"],
+                "profile_sha256": request["profile_sha256"], "status": row["status"],
+                "created_utc": row["created_utc"], "started_utc": row["started_utc"],
+                "finished_utc": row["finished_utc"], "error_code": row["error_code"],
+                "outcome": json.loads(row["outcome"]) if row["outcome"] else None}
+
+    def submit(self, request):
+        job_id = uuid4().hex
+        with self.changed, closing(self.connect()) as db, db:
+            if self.stopping:
+                raise QueueFull("WORKER_STOPPING")
+            db.execute("BEGIN IMMEDIATE")
+            count, = db.execute("SELECT count(*) FROM jobs WHERE status IN ('QUEUED','RUNNING','CANCELLING')").fetchone()
+            if count >= self.capacity:
+                raise QueueFull("QUEUE_FULL")
+            db.execute("INSERT INTO jobs(id,body,status,created_utc) VALUES(?,?,'QUEUED',?)",
+                       (job_id, json.dumps(request), utc_now()))
+            result = self._view(db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
+            self.changed.notify()
+        return result
+
+    def get(self, job_id):
+        with closing(self.connect()) as db:
+            return self._view(db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
+
+    def list(self, limit):
+        with closing(self.connect()) as db:
+            return [self._view(row) for row in db.execute("SELECT * FROM jobs ORDER BY seq DESC LIMIT ?", (limit,))]
+
+    def cancel(self, job_id):
+        with self.changed, closing(self.connect()) as db, db:
+            db.execute("UPDATE jobs SET status='CANCELLED', finished_utc=? WHERE id=? AND status='QUEUED'",
+                       (utc_now(), job_id))
+            db.execute("UPDATE jobs SET status='CANCELLING' WHERE id=? AND status='RUNNING'", (job_id,))
+            if self.active_id == job_id:
+                self.active_cancel.set()
+            return self._view(db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
+
+    def _claim(self):
+        with closing(self.connect()) as db, db:
+            row = db.execute("SELECT id, body FROM jobs WHERE status='QUEUED' ORDER BY seq LIMIT 1").fetchone()
+            if row is not None:
+                db.execute("UPDATE jobs SET status='RUNNING', started_utc=? WHERE id=?", (utc_now(), row["id"]))
+            return row
+
+    def _work(self):
+        while True:
+            with self.changed:
+                while not self.stopping:
+                    row = self._claim()
+                    if row is not None:
+                        break
+                    self.changed.wait()
+                if self.stopping:
+                    return
+                job_id = self.active_id = row["id"]
+                cancel = self.active_cancel = Event()
+            error_code = None
+            outcome = None
+            try:
+                outcome = self.execute(json.loads(row["body"]), self.root / "jobs" / job_id, cancel)
+                native = outcome["native_status"]
+                status = "COMPLETED" if native in {"PASS", "NO_IMPROVEMENT", "IMPROVED"} else (
+                    native if native in {"CANCELLED", "TIMEOUT"} else "FAILED")
+                error_code = outcome.get("error_code")
+            except ExecutionStopped as error:
+                status = error.status
+            except Exception:
+                status, error_code = "FAILED", "ENGINE_EXCEPTION"
+            with self.changed, closing(self.connect()) as db, db:
+                if cancel.is_set():
+                    status = "CANCELLED"
+                db.execute("UPDATE jobs SET status=?, finished_utc=?, outcome=?, error_code=? WHERE id=?",
+                           (status, utc_now(), json.dumps(outcome) if outcome is not None else None, error_code, job_id))
+                self.active_id = self.active_cancel = None
+
+    def close(self):
+        with self.changed:
+            self.stopping = True
+            if self.active_cancel is not None:
+                self.active_cancel.set()
+            self.changed.notify()
+        self.thread.join()
+        self.lock.close()

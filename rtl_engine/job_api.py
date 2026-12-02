@@ -1,0 +1,174 @@
+"""Authenticated loopback HTTP API for the EDA queue."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+import re
+import secrets
+import signal
+from threading import Event
+from urllib.parse import parse_qs, urlsplit
+
+from .experiment_store import ExperimentStore
+from .job_queue import JobQueue, QueueFull
+from .job_service import JobEngine, load_job_profiles, read_artifact
+
+JOB_ID = re.compile(r"[0-9a-f]{32}")
+MAX_BODY = 8192
+
+
+class RequestError(RuntimeError):
+    def __init__(self, status, code):
+        super().__init__(code)
+        self.status = status
+
+
+class JobHandler(BaseHTTPRequestHandler):
+    def setup(self):
+        self.request.settimeout(5)
+        super().setup()
+
+    def log_message(self, *_args):
+        pass
+
+    def send_payload(self, status, payload, media_type="application/json; charset=utf-8"):
+        self.send_response(status)
+        self.send_header("Content-Type", media_type)
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def send_json(self, status, value):
+        self.send_payload(status, json.dumps(value, ensure_ascii=False).encode())
+
+    def authenticate(self):
+        host = f"127.0.0.1:{self.server.server_port}"
+        if (self.headers.get_all("Host") != [host]
+                or self.headers.get("Origin") not in (None, f"http://{host}")):
+            raise RequestError(403, "LOOPBACK_ORIGIN_REQUIRED")
+        auth = self.headers.get_all("Authorization", [])
+        expected = f"Bearer {self.server.token}".encode()
+        if len(auth) != 1 or not secrets.compare_digest(auth[0].encode("latin-1"), expected):
+            raise RequestError(401, "AUTHENTICATION_REQUIRED")
+
+    def body(self):
+        size = self.headers.get_all("Content-Length", [])
+        if (len(size) != 1 or not re.fullmatch(r"[0-9]{1,7}", size[0])
+                or self.headers.get("Transfer-Encoding") or self.headers.get_content_type() != "application/json"):
+            raise RequestError(400, "INVALID_JSON_BODY")
+        if not 0 < int(size[0]) <= MAX_BODY:
+            raise RequestError(413, "BODY_LIMIT")
+        try:
+            return json.loads(self.rfile.read(int(size[0])))
+        except (ValueError, RecursionError) as error:
+            raise RequestError(400, "INVALID_JSON_BODY") from error
+
+    @staticmethod
+    def limit(query):
+        data = parse_qs(query, keep_blank_values=True, max_num_fields=1)
+        values = data.get("limit", ["20"])
+        if set(data) - {"limit"} or len(values) != 1 or not re.fullmatch(r"[1-9][0-9]{0,2}", values[0]):
+            raise RequestError(400, "INVALID_LIMIT")
+        limit = int(values[0])
+        if limit > 100:
+            raise RequestError(400, "INVALID_LIMIT")
+        return limit
+
+    def download(self, job, artifact_id):
+        outcome = job["outcome"] or {}
+        item = outcome.get("result") if artifact_id is None else outcome.get("artifacts", {}).get(artifact_id)
+        if item is None:
+            raise RequestError(404, "ARTIFACT_UNAVAILABLE")
+        try:
+            root = self.server.queue.root / "jobs" / job["id"]
+            content = read_artifact(root, item)
+        except (OSError, ValueError) as error:
+            raise RequestError(409, "ARTIFACT_INTEGRITY_ERROR") from error
+        self.send_payload(200, content, "application/json" if artifact_id is None else "text/plain; charset=utf-8")
+
+    def route(self):
+        self.authenticate()
+        url = urlsplit(self.path)
+        if url.scheme or url.netloc or url.fragment or (url.query and (url.path, self.command) != ("/v1/jobs", "GET")):
+            raise RequestError(400, "INVALID_REQUEST_TARGET")
+        queue = self.server.queue
+        if url.path == "/v1/profiles" and self.command == "GET":
+            return self.send_json(200, {"profiles": self.server.engine.catalog()})
+        if url.path == "/v1/jobs":
+            if self.command == "GET":
+                return self.send_json(200, {"jobs": queue.list(self.limit(url.query))})
+            try:
+                request = self.server.engine.request(self.body())
+            except ValueError as error:
+                raise RequestError(400, str(error)) from error
+            return self.send_json(202, queue.submit(request))
+        parts = url.path.split("/")
+        if parts[:3] != ["", "v1", "jobs"] or len(parts) < 4 or not JOB_ID.fullmatch(parts[3]):
+            raise RequestError(404, "ROUTE_NOT_FOUND")
+        job_id, rest = parts[3], parts[4:]
+        if self.command == "POST" and rest == ["cancel"]:
+            if self.headers.get("Content-Length", "0") != "0" or self.headers.get("Transfer-Encoding"):
+                raise RequestError(400, "UNEXPECTED_BODY")
+            job = queue.cancel(job_id)
+            return self.send_json(202 if job["status"] == "CANCELLING" else 200, job)
+        if self.command == "GET":
+            job = queue.get(job_id)
+            if not rest:
+                return self.send_json(200, job)
+            if rest == ["result"]:
+                return self.download(job, None)
+            if len(rest) == 2 and rest[0] == "artifacts":
+                return self.download(job, rest[1])
+        raise RequestError(404, "ROUTE_NOT_FOUND")
+
+    def dispatch(self):
+        try:
+            self.route()
+        except RequestError as error:
+            self.send_json(error.status, {"error": str(error)})
+        except QueueFull as error:
+            self.send_json(429, {"error": str(error)})
+        except KeyError:
+            self.send_json(404, {"error": "JOB_NOT_FOUND"})
+        except ValueError:
+            self.send_json(400, {"error": "INVALID_REQUEST"})
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            self.close_connection = True
+
+    do_GET = do_POST = dispatch
+
+
+def create_server(port, token, engine, queue):
+    if not isinstance(token, str) or not re.fullmatch(r"[!-~]{32,256}", token):
+        raise ValueError("RTL_ENGINE_API_TOKEN needs 32–256 printable non-space ASCII characters")
+    server = ThreadingHTTPServer(("127.0.0.1", port), JobHandler)
+    server.token, server.engine, server.queue = token, engine, queue
+    return server
+
+
+def serve(profiles_path, state_root, db, port):
+    if not 1 <= port <= 65535:
+        raise ValueError("API port must be in [1, 65535]")
+    token = os.environ.get("RTL_ENGINE_API_TOKEN")
+    profiles = load_job_profiles(profiles_path)
+    engine = JobEngine(profiles, ExperimentStore(db))
+    stopped = Event()
+
+    def stop(_number, _frame):
+        stopped.set()
+
+    with create_server(port, token, engine, None) as server:
+        previous = {sig: signal.signal(sig, stop) for sig in (signal.SIGINT, signal.SIGTERM)}
+        try:
+            server.queue = JobQueue(state_root, engine.execute)
+            server.timeout = 0.25
+            print(f"EDA API listening on http://127.0.0.1:{server.server_port}", flush=True)
+            while not stopped.is_set():
+                server.handle_request()
+        finally:
+            if server.queue is not None:
+                server.queue.close()
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
+    return 0

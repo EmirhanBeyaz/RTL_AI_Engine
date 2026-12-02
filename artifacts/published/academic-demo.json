@@ -1,0 +1,268 @@
+{
+  "schema_version": 1,
+  "recorded_date": "2026-12-02",
+  "regression": {
+    "tests": 732,
+    "matching_technology_pairs": 7,
+    "mapped_pass": 14,
+    "negative_replays": 7,
+    "historical_metadata_mismatches": 6
+  },
+  "runs": [
+    {
+      "label": "alu4",
+      "run_id": "20261202T123159Z_311b3380",
+      "status": "PASS",
+      "native_result_sha256": "98b88dc7a084580d84eb30c37e685a76924f618c3553cc3beca3a5c26b4ee0ca",
+      "reference_metrics": {
+        "standard_cell_area_um2": 86.45,
+        "technology_cell_count": 79,
+        "cells_by_type": {
+          "AND2_X1": 2,
+          "AND3_X1": 2,
+          "AOI211_X1": 5,
+          "AOI21_X1": 10,
+          "AOI221_X1": 1,
+          "BUF_X1": 9,
+          "INV_X1": 5,
+          "NAND2_X1": 8,
+          "NAND3_X1": 6,
+          "NAND4_X1": 3,
+          "NOR2_X1": 4,
+          "NOR3_X1": 2,
+          "OAI211_X1": 2,
+          "OAI21_X1": 5,
+          "OAI22_X1": 3,
+          "OAI33_X1": 2,
+          "OR2_X1": 1,
+          "OR3_X1": 1,
+          "XNOR2_X1": 4,
+          "XOR2_X1": 4
+        },
+        "area_unit": "um2",
+        "delay_ns": 0.615191,
+        "worst_slack_ns": 9.134809,
+        "wns_ns": 0.0,
+        "hold_worst_slack_ns": 0.04773,
+        "critical_path_delay_ns": 0.41519100000000003
+      },
+      "positive_metrics": {
+        "standard_cell_area_um2": 80.066,
+        "technology_cell_count": 75,
+        "cells_by_type": {
+          "AND2_X1": 1,
+          "AND3_X1": 3,
+          "AOI211_X1": 4,
+          "AOI21_X1": 7,
+          "AOI221_X1": 3,
+          "BUF_X1": 6,
+          "CLKBUF_X1": 1,
+          "INV_X1": 9,
+          "NAND2_X1": 9,
+          "NAND3_X1": 6,
+          "NOR3_X1": 8,
+          "OAI211_X1": 2,
+          "OAI21_X1": 3,
+          "OAI22_X1": 3,
+          "OR2_X1": 1,
+          "OR3_X1": 1,
+          "XNOR2_X1": 4,
+          "XOR2_X1": 4
+        },
+        "area_unit": "um2",
+        "delay_ns": 0.634165,
+        "worst_slack_ns": 9.115835,
+        "wns_ns": 0.0,
+        "hold_worst_slack_ns": 0.038947,
+        "critical_path_delay_ns": 0.43416499999999997
+      },
+      "positive_equivalence": "PASS",
+      "mapped_equivalence": "PASS",
+      "negative_equivalence": "FAIL",
+      "negative_replay": {
+        "inputs": {
+          "a": 5,
+          "b": 4,
+          "op": 5
+        },
+        "outputs": {
+          "reference": {
+            "y": 5
+          },
+          "candidate": {
+            "y": 4
+          }
+        },
+        "status": "PASS"
+      }
+    },
+    {
+      "label": "rv32imfc-decoder",
+      "run_id": "20261202T123203Z_78c09facc98048059bb949e8b2583b0d",
+      "status": "IMPROVED",
+      "native_result_sha256": "b00d0c386c3cff78d4dc8a13a8e3e2799ef11b32146844b753665331678715e9",
+      "reference_metrics": {
+        "standard_cell_area_um2": 249.774,
+        "technology_cell_count": 248,
+        "cells_by_type": {
+          "AND2_X1": 2,
+          "AND3_X1": 1,
+          "AOI211_X1": 3,
+          "AOI21_X1": 23,
+          "AOI221_X1": 11,
+          "AOI222_X1": 1,
+          "AOI22_X1": 7,
+          "BUF_X1": 18,
+          "CLKBUF_X1": 2,
+          "INV_X1": 20,
+          "MUX2_X1": 1,
+          "NAND2_X1": 38,
+          "NAND3_X1": 12,
+          "NAND4_X1": 4,
+          "NOR2_X1": 33,
+          "NOR3_X1": 12,
+          "NOR4_X1": 2,
+          "OAI211_X1": 16,
+          "OAI21_X1": 27,
+          "OAI221_X1": 4,
+          "OAI22_X1": 4,
+          "OR2_X1": 4,
+          "OR3_X1": 2,
+          "OR4_X1": 1
+        },
+        "area_unit": "um2",
+        "delay_ns": 0.719303,
+        "worst_slack_ns": 9.030697,
+        "wns_ns": 0.0,
+        "hold_worst_slack_ns": 0.041259,
+        "critical_path_delay_ns": 0.5193030000000001
+      },
+      "positive_metrics": {
+        "standard_cell_area_um2": 253.232,
+        "technology_cell_count": 249,
+        "cells_by_type": {
+          "AND2_X1": 4,
+          "AOI211_X1": 2,
+          "AOI21_X1": 23,
+          "AOI221_X1": 10,
+          "AOI222_X1": 2,
+          "AOI22_X1": 15,
+          "BUF_X1": 21,
+          "INV_X1": 17,
+          "NAND2_X1": 43,
+          "NAND3_X1": 19,
+          "NAND4_X1": 3,
+          "NOR2_X1": 23,
+          "NOR3_X1": 11,
+          "NOR4_X1": 3,
+          "OAI211_X1": 13,
+          "OAI21_X1": 28,
+          "OAI221_X1": 3,
+          "OAI22_X1": 3,
+          "OR2_X1": 3,
+          "OR3_X1": 2,
+          "OR4_X1": 1
+        },
+        "area_unit": "um2",
+        "delay_ns": 0.669309,
+        "worst_slack_ns": 9.080691,
+        "wns_ns": 0.0,
+        "hold_worst_slack_ns": 0.039577,
+        "critical_path_delay_ns": 0.46930900000000003
+      },
+      "positive_equivalence": "PASS",
+      "mapped_equivalence": "PASS",
+      "negative_equivalence": "FAIL",
+      "negative_replay": {
+        "inputs": {
+          "instr_i": 0
+        },
+        "outputs": {
+          "reference": {
+            "illegal_instr_o": 1,
+            "instr_o": 66579,
+            "is_compressed_o": 1
+          },
+          "candidate": {
+            "illegal_instr_o": 1,
+            "instr_o": 66579,
+            "is_compressed_o": 0
+          }
+        },
+        "status": "PASS"
+      }
+    }
+  ],
+  "files": [
+    {
+      "file": "alu4-eqy-pass.txt",
+      "original_path": "artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/b52a8b1ff5604dc3b4edb8cbe6f69dfc/runs/20261202T123159Z_311b3380/trials/shared_arithmetic/eqy/logfile.txt",
+      "original_sha256": "1b5936f292054ff81328c1e9f9e5ee7913163be37c66c2d0be9827685afa4ea2",
+      "published_sha256": "2c453f444622170e84c22dc920102f997f8eee43c05e7e92607c35ae90b5f395",
+      "workspace_path_replaced": true
+    },
+    {
+      "file": "alu4-eqy-fail.txt",
+      "original_path": "artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/b52a8b1ff5604dc3b4edb8cbe6f69dfc/runs/20261202T123159Z_311b3380/trials/shift_bug/eqy/logfile.txt",
+      "original_sha256": "c1a8fda39ba9e90ea87cbfcad3a29470d81dac58fbe32f586d742191e2ea22b3",
+      "published_sha256": "b47b0cba669b7f548c566cef93b5b1e5f22a8c227ad4c56e258c3fcebaeb8b69",
+      "workspace_path_replaced": true
+    },
+    {
+      "file": "alu4-yosys-tech-stat.json",
+      "original_path": "artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/b52a8b1ff5604dc3b4edb8cbe6f69dfc/runs/20261202T123159Z_311b3380/trials/shared_arithmetic/technology/stat.json",
+      "original_sha256": "f6987d0843f97ea4e0d7cfe68ffb477ef8af4c20715ec6c9e3c229b8bf0aa903",
+      "published_sha256": "f6987d0843f97ea4e0d7cfe68ffb477ef8af4c20715ec6c9e3c229b8bf0aa903",
+      "workspace_path_replaced": false
+    },
+    {
+      "file": "alu4-opensta.log",
+      "original_path": "artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/b52a8b1ff5604dc3b4edb8cbe6f69dfc/runs/20261202T123159Z_311b3380/trials/shared_arithmetic/technology/sta.log",
+      "original_sha256": "dd799796abd2140615c09f07b25cf066dd9080e713efb72ad35f6d2c0c265265",
+      "published_sha256": "dd799796abd2140615c09f07b25cf066dd9080e713efb72ad35f6d2c0c265265",
+      "workspace_path_replaced": false
+    },
+    {
+      "file": "alu4-mapped-proof.txt",
+      "original_path": "artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/b52a8b1ff5604dc3b4edb8cbe6f69dfc/runs/20261202T123159Z_311b3380/trials/shared_arithmetic/technology/postmap/proof/logfile.txt",
+      "original_sha256": "9d0ec49116b0ad85c79ff61742fd42cc5a8de1a0655fe35ae32b325881cdef27",
+      "published_sha256": "b2bb87525f7f22bed84dc8e64d2c8d9fb45b7c58d046c1918069519d03f12d5f",
+      "workspace_path_replaced": true
+    },
+    {
+      "file": "rv32imfc-decoder-eqy-pass.txt",
+      "original_path": "artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/bf49a2c935284628ad4bb725fb1647aa/runs/20261202T123203Z_78c09facc98048059bb949e8b2583b0d/trials/candidate_0001/eqy/logfile.txt",
+      "original_sha256": "176fe3d04a9fbf9a2378a608af7628eab4b4479f4cff241601b6915f0834665a",
+      "published_sha256": "8d8cc3e691eb90ad11b90dac4b7d56d96209b670dc654354c06df5a1ffcdc984",
+      "workspace_path_replaced": true
+    },
+    {
+      "file": "rv32imfc-decoder-eqy-fail.txt",
+      "original_path": "artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/bf49a2c935284628ad4bb725fb1647aa/runs/20261202T123203Z_78c09facc98048059bb949e8b2583b0d/trials/candidate_0002/eqy/logfile.txt",
+      "original_sha256": "3f7758d834fe4fb9e1dbf1be41b14ffbdc61787bd4446a1418ea760f09ce0eba",
+      "published_sha256": "948fd0b669e300f2cdc3329c4ade011433b9e9855c784e984581c287c1ac9ddf",
+      "workspace_path_replaced": true
+    },
+    {
+      "file": "rv32imfc-decoder-yosys-tech-stat.json",
+      "original_path": "artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/bf49a2c935284628ad4bb725fb1647aa/runs/20261202T123203Z_78c09facc98048059bb949e8b2583b0d/trials/candidate_0001/technology/stat.json",
+      "original_sha256": "460d5eb9952ecf71abc3cc6374528b0391c6825eac5e2771194eb3982701daa0",
+      "published_sha256": "460d5eb9952ecf71abc3cc6374528b0391c6825eac5e2771194eb3982701daa0",
+      "workspace_path_replaced": false
+    },
+    {
+      "file": "rv32imfc-decoder-opensta.log",
+      "original_path": "artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/bf49a2c935284628ad4bb725fb1647aa/runs/20261202T123203Z_78c09facc98048059bb949e8b2583b0d/trials/candidate_0001/technology/sta.log",
+      "original_sha256": "6575f538c7d8bc43be6351e60c9126071d9fe42b48c65e21e80e37ace12482c5",
+      "published_sha256": "6575f538c7d8bc43be6351e60c9126071d9fe42b48c65e21e80e37ace12482c5",
+      "workspace_path_replaced": false
+    },
+    {
+      "file": "rv32imfc-decoder-mapped-proof.txt",
+      "original_path": "artifacts/api_validation/acceptance_ClGUA8/live_state/jobs/bf49a2c935284628ad4bb725fb1647aa/runs/20261202T123203Z_78c09facc98048059bb949e8b2583b0d/trials/candidate_0001/technology/postmap/proof/logfile.txt",
+      "original_sha256": "4b1b14e85e9e47240d1aa60a0b00d0e953cd8dff1987f9b6b5c13b4be4a7293c",
+      "published_sha256": "747ef5f45b2b7bf50bf3b856ec5eccb43b796a43389a46a839751bb6498069e1",
+      "workspace_path_replaced": true
+    }
+  ]
+}

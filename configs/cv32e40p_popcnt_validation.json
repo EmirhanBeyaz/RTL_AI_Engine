@@ -1,0 +1,35 @@
+{
+  "schema_version": 2,
+  "name": "cv32e40p_popcnt_validation",
+  "top": "cv32e40p_popcnt",
+  "design_kind": "combinational",
+  "frontend": "slang",
+  "reference": {
+    "root": "../third_party/cv32e40p",
+    "files": [
+      "rtl/cv32e40p_popcnt.sv"
+    ],
+    "revision": "360d272898d81806be3377193870dbf83a3ea79f"
+  },
+  "candidates": [
+    {
+      "name": "operand_order_control",
+      "overrides": {
+        "rtl/cv32e40p_popcnt.sv": "../platforms/cv32e40p/variants/popcnt_operand_order.sv"
+      },
+      "expected_equivalence": "PASS"
+    },
+    {
+      "name": "incorrect_lsb_control",
+      "overrides": {
+        "rtl/cv32e40p_popcnt.sv": "../platforms/cv32e40p/variants/popcnt_incorrect.sv"
+      },
+      "expected_equivalence": "FAIL"
+    }
+  ],
+  "parameters": {},
+  "limits": {
+    "timeout_seconds": 120,
+    "formal_depth": 10
+  }
+}

@@ -1,0 +1,7 @@
+`ifndef DATAPATH_OPTIONS_SVH
+`define DATAPATH_OPTIONS_SVH
+`define DATAPATH_LANES 2
+`ifndef ENABLE_XOR
+`define ENABLE_XOR 0
+`endif
+`endif

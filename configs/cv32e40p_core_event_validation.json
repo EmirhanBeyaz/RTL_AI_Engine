@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "kind": "cv32e40p_core_event_feasibility",
+  "integration_manifest": "cv32e40p_core_integration.json",
+  "source_lock": "cv32e40p_source.lock.json",
+  "sv2v_lock": "sv2v_source.lock.json",
+  "parameters": {"FPU": 0, "COREV_PULP": 0, "COREV_CLUSTER": 0, "ZFINX": 0, "NUM_MHPMCOUNTERS": 1, "FPU_ADDMUL_LAT": 0, "FPU_OTHERS_LAT": 0},
+  "constant_inputs": {"pulp_clock_en_i": 0, "boot_addr_i": 0, "mtvec_addr_i": 0, "dm_halt_addr_i": 0, "hart_id_i": 0, "dm_exception_addr_i": 0},
+  "timing": {"model": "four_phase_global_clock", "clock_pattern": [0, 0, 1, 1], "data_changes": "stable_clock_only", "reset_assertion": "stable_clock_only", "reset_deassertion": "stable_low_only"},
+  "initial_reset_cycles": 2,
+  "depth": 24,
+  "timeout_seconds": 30,
+  "cover_timeout_seconds": 90,
+  "replay_timeout_seconds": 60,
+  "run_plain_diagnostics": true,
+  "required_covers": ["post_reset_observation", "async_reassert_high", "startup_stopped", "fetch_clock", "scan_startup", "sticky_debug_stopped", "normal_fetch_no_scan"]
+}

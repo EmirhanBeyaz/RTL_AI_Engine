@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "kind": "project_local_sv2v",
+  "tag": "v0.0.13",
+  "published_at": "2025-03-20T03:09:03Z",
+  "asset_url": "https://github.com/zachjs/sv2v/releases/download/v0.0.13/sv2v-Linux.zip",
+  "asset_id": 239118508,
+  "archive_size": 2197565,
+  "archive_sha256": "552799a1d76cd177b9b4cc63a3e77823a3d2a6eb4ec006569288abeff28e1ff8",
+  "publisher_digest": null,
+  "hash_origin": "Observed downloaded official release asset; no publisher-provided digest in release metadata",
+  "binary_path": ".tools/sv2v/v0.0.13/sv2v",
+  "binary_sha256": "b80a8ac6212aa72a196d9d6129cda35f16dbfa799ec61848c46321f845b6b635",
+  "scope": "Original source SV-to-Verilog replay frontend; not used in synthesis/mapping/formal baseline"
+}
