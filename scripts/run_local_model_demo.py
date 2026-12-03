@@ -83,14 +83,14 @@ def wait_ready(process, port, cancel):
 
 
 @contextmanager
-def offline_model(lock, directory, cancel, *, record, log, mode):
+def offline_model(lock, directory, cancel, *, record, log, mode, ctx_size=8192):
     port = available_port()
     server = PROJECT / lock["runtime"]["server"]
     alias = lock["model"]["alias"]
     command = [
         str(server), "--offline", "--no-webui", "--host", "127.0.0.1",
         "--port", str(port), "--alias", alias, "--model", str(PROJECT / lock["model"]["file"]),
-        "--threads", "4", "--ctx-size", "8192", "--parallel", "1", "--n-gpu-layers", "0",
+        "--threads", "4", "--ctx-size", str(ctx_size), "--parallel", "1", "--n-gpu-layers", "0",
         "--log-verbosity", "1",
     ]
     save_json(directory / record, {

@@ -10,6 +10,8 @@ Yerel grafik arayüz, mevcut `serve` komutunun `--workbench` seçeneğiyle açı
 
 İki sabit çevrimdışı llama.cpp modeliyle ALU aday üretimini, karşı örnekle onarımı ve danışman incelemesini çalıştırmak için yerel model başlatıcısı kullanılabilir. [UI-02 kurulumu ve kanıtlar](docs/ACADEMIC_DEMO_UI_02.md).
 
+Aynı başlatıcının `--ec03` seçeneği, sabit CV32E40P compressed decoder için iki canlı strateji profili ve ayrı replay kontrolü açar. [EC-03 deneyleri ve çalıştırma](docs/EC03_CV32E40P_LIVE_OPTIMIZATION.md).
+
 Motor v1/v2 manifest, çok dosyalı RTL snapshot'ı, hiyerarşi analizi, lint, EQY, karşı örnek tekrarı, Yosys sentezi ve SQLite deney geçmişini destekler. `optimize` komutu dosyadan veya modelden gelen kombinasyonel adayları ölçer ve ispatlı alan veya zamanlama iyileşmesini seçer. Çevrimdışı model üretimi, onarım ve ayrı bir modelin aday incelemesi gerçek EDA ile doğrulandı. Özgün araştırma algoritması henüz seçilmedi. [Faz A sonuçları](docs/ACADEMIC_DEMO_PHASE_A.md), [Faz B canlı model kanıtı](docs/ACADEMIC_DEMO_PHASE_B.md), [Faz C model yönlendirme](docs/ACADEMIC_DEMO_PHASE_C.md).
 
 Sıralı devreler için ayrı `verify-sequential` komutu senkron reset veya açık dört fazlı asenkron reset sözleşmesiyle SBY/Bitwuzla ispatı ve özgün RTL'de Icarus tekrarı yapar. CV32E40P OBI bloğunda asenkron kontrol doğrulandı; bu akış sleep/core clock-gating veya tam çekirdek proof'u sağlamaz.

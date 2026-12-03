@@ -9,6 +9,7 @@ import signal
 import socket
 from threading import Event
 
+from rtl_engine.candidate_providers import EDIT_FORMATS, LINE_EDITS
 from rtl_engine.eda_runner import PROJECT
 from rtl_engine.execution import save_json
 from rtl_engine.job_api import serve
@@ -19,7 +20,7 @@ def llama_role(provider):
     return {"adapter": "llama_cpp", "model": provider.identity.model, "port": provider.endpoint[2]}
 
 
-def write_profiles(directory, generator, reviewer, unavailable_port=None):
+def write_profiles(directory, generator, reviewer, unavailable_port=None, *, ec03_format=None):
     configs = PROJECT / "configs"
     catalog = json.loads((configs / "demo_job_profiles.json").read_text())
     profiles = catalog["profiles"]
@@ -28,15 +29,24 @@ def write_profiles(directory, generator, reviewer, unavailable_port=None):
     base = {**profiles["alu4"], "operations": ["optimize"], "max_candidates": 3,
             "timeout_seconds": 300, "candidate_seconds": 90}
 
-    def add(name, routes, **options):
+    def add(name, routes, *, defaults=base, **options):
         path = directory / f"{name}.routes.json"
         save_json(path, {"schema_version": 1, **routes})
-        profiles[name] = {**base, "model_routes": path.name, **options}
+        profiles[name] = {**defaults, "model_routes": path.name, **options}
 
     roles = {"generate": llama_role(generator), "repair": llama_role(generator),
              "review": llama_role(reviewer), "review_seconds": 45}
     add("alu4_local_models", roles)
     add("alu4_replay_repair", roles, replay_control="shift_bug", max_candidates=4)
+    if ec03_format:
+        decoder = {**profiles["cv32e40p_decoder_rv32imfc"], "max_candidates": 3,
+                   "timeout_seconds": 540, "candidate_seconds": 150}
+        edit_role = {**roles["generate"], "proposal_format": ec03_format}
+        decoder_roles = {"generate": edit_role, "repair": edit_role, "review": roles["review"], "review_seconds": 60}
+        add("cv32e40p_ec03_independent", decoder_roles, defaults=decoder, strategy="independent_proposals")
+        add("cv32e40p_ec03_evidence", decoder_roles, defaults=decoder, strategy="refine_from_evidence")
+        add("cv32e40p_ec03_replay_control", decoder_roles, defaults=decoder, operations=["optimize"],
+            replay_control="incorrect_flag", max_candidates=2, timeout_seconds=350)
     if unavailable_port is not None:
         add("acceptance_model_error", {"generate": {**roles["generate"], "port": unavailable_port}}, max_candidates=1)
         add("acceptance_model_timeout", {"generate": roles["generate"]}, max_candidates=1, candidate_seconds=0.15)
@@ -53,6 +63,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="New directory for runs, logs and databases")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--acceptance-controls", action="store_true", help="Add timeout, error and consent test profiles")
+    parser.add_argument("--ec03", action="store_true", help="Add the paired real decoder experiment profiles")
+    parser.add_argument("--ec03-format", choices=EDIT_FORMATS, default=LINE_EDITS, help="Decoder proposal format")
     args = parser.parse_args()
     if not re.fullmatch(r"[!-~]{32,256}", os.environ.get("RTL_ENGINE_API_TOKEN", "")):
         parser.error("Set RTL_ENGINE_API_TOKEN to a private access token of 32–256 printable ASCII characters")
@@ -70,18 +82,20 @@ def main():
         signal.signal(sig, stop)
     validate_downloads(lock)
     validate_downloads(review)
+    ctx_size = 16384 if args.ec03 else 8192
     with ExitStack() as stack:
         generator = stack.enter_context(offline_model(lock, directory, cancel, record="generator-runtime.json",
-                                                    log="generator.log", mode="generate_and_repair"))
+                                                    log="generator.log", mode="generate_and_repair", ctx_size=ctx_size))
         reviewer = stack.enter_context(offline_model(review, directory, cancel, record="reviewer-runtime.json",
-                                                   log="reviewer.log", mode="review"))
+                                                   log="reviewer.log", mode="review", ctx_size=ctx_size))
         port = None
         if args.acceptance_controls:
             # Hold a bound port without a listener. All control connections remain on loopback.
             socket_guard = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
             socket_guard.bind(("127.0.0.1", 0))
             port = socket_guard.getsockname()[1]
-        profile_path = write_profiles(directory, generator, reviewer, port)
+        profile_path = write_profiles(directory, generator, reviewer, port,
+                                      ec03_format=args.ec03_format if args.ec03 else None)
         if cancel.is_set():
             return 130
         return serve(profile_path, directory / "state", directory / "experiments.sqlite3", args.port, workbench=True)

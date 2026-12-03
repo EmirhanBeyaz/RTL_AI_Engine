@@ -5,7 +5,7 @@ import json
 import math
 from pathlib import Path
 
-from .candidate_providers import ChatProvider, Location, OllamaProvider
+from .candidate_providers import EDIT_TOKEN_LIMIT, ChatProvider, Location, OllamaProvider
 
 
 def describe_provider(provider):
@@ -14,6 +14,9 @@ def describe_provider(provider):
     if endpoint is not None:
         deployment = json.dumps([identity["provider"], identity["location"], endpoint])
         identity["deployment_sha256"] = hashlib.sha256(deployment.encode()).hexdigest()
+    if getattr(provider, "proposal_format", None):
+        identity["proposal_format"] = provider.proposal_format
+        identity["completion_token_limit"] = EDIT_TOKEN_LIMIT
     return identity
 
 
@@ -49,11 +52,15 @@ def _provider(entry):
         raise ValueError("Each role needs a provider object and model ID")
     adapter = entry.get("adapter")
     if adapter in ("ollama", "llama_cpp"):
-        if set(entry) - {"adapter", "model", "port"}:
-            raise ValueError("Local role accepts only adapter, model and port")
+        fields = {"adapter", "model", "port"}
+        if adapter == "llama_cpp":
+            fields.add("proposal_format")
+        if set(entry) - fields:
+            raise ValueError("Invalid local role fields")
         if adapter == "ollama":
             return OllamaProvider(entry["model"], port=entry.get("port", 11434))
-        return ChatProvider(entry["model"], Location.LOCAL, port=entry.get("port", 8080))
+        return ChatProvider(entry["model"], Location.LOCAL, port=entry.get("port", 8080),
+                            proposal_format=entry.get("proposal_format"))
     if adapter not in ("server", "cloud") or set(entry) - {"adapter", "model", "endpoint", "key_env"}:
         raise ValueError("Invalid remote role fields or adapter")
     if not isinstance(entry.get("endpoint"), str) or ("key_env" in entry and not isinstance(entry["key_env"], str)):

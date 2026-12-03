@@ -7,7 +7,8 @@ import time
 import pytest
 
 from rtl_engine.candidate_providers import (
-    CandidateRequest, ChatProvider, FileProvider, Location, ProviderError,
+    EDIT_TOKEN_LIMIT, EXACT_EDITS, LINE_EDITS, CandidateRequest, CandidateSeed, ChatProvider, Counterexample, FileProvider,
+    Location, ProviderError, apply_exact_edits, apply_line_edits,
     _generate_chat, _prompt,
 )
 from rtl_engine.configuration import load_config
@@ -17,6 +18,78 @@ from rtl_engine.experiment_store import ExperimentStore
 from rtl_engine.optimization import (
     ConstrainedMinimum, Limits, RefineFromEvidence, _replayed_counterexample, optimize,
 )
+
+
+def test_exact_edits_apply_all_ranges_against_the_same_input():
+    source = "logic left;\nlogic right;"
+    edits = [{"find": "logic left;", "replace": "logic right;"},
+             {"find": "logic right;", "replace": "logic result;"}]
+    assert apply_exact_edits(source, edits) == "logic right;\nlogic result;"
+
+
+def test_line_edits_disambiguate_repeated_source_and_preserve_unselected_lines():
+    base = "if (a) y = 0;\nif (b) y = 0;\nassign z = a;\nendmodule\n"
+    edits = [{"start_line": 2, "end_line": 2, "replace": "if (b) y = 1;"},
+             {"start_line": 3, "end_line": 3, "replace": ""}]
+    assert apply_line_edits(base, edits) == "if (a) y = 0;\nif (b) y = 1;\nendmodule\n"
+    with pytest.raises(ProviderError, match="EDIT_OVERLAP"):
+        apply_line_edits(base, [edits[0], {**edits[1], "start_line": 2}])
+    with pytest.raises(ProviderError, match="INVALID_EDITS"):
+        apply_line_edits(base, [{**edits[0], "end_line": 99}])
+    with pytest.raises(ProviderError, match="INVALID_EDITS"):
+        apply_line_edits(base, [{**edits[0], "start_line": True}])
+    with pytest.raises(ProviderError, match="INVALID_EDITS"):
+        apply_line_edits("line\n" * 20, [{**edits[0], "end_line": 18}])
+
+
+def test_numbered_prompt_numbers_only_the_bound_base_and_keeps_replay():
+    seed = CandidateSeed("candidate_0001", "seed-digest", "foo\nbar\n", "repair",
+                         counterexample=Counterexample({"a": 0}, {"y": 0}, {"y": 1}, ("y",)))
+    request = CandidateRequest("top", "top.sv", "ref\n", "digest", "area", 2, (), seed=seed)
+    data = json.loads(_prompt(request, edit=LINE_EDITS))
+    assert data["reference_rtl"] == "ref\n"
+    assert data["edit_base"] == "candidate_rtl" and data["candidate_rtl"] == "1| foo\n2| bar"
+    assert data["counterexample"]["inputs"] == {"a": 0}
+
+
+@pytest.mark.parametrize("edits,code", [
+    ([{"find": "missing", "replace": "foo"}], "EDIT_ANCHOR_NOT_FOUND"),
+    ([{"find": "logic", "replace": "wire"}], "EDIT_ANCHOR_AMBIGUOUS"),
+    ([{"find": "logic left;", "replace": ""}, {"find": "left;", "replace": ""}], "EDIT_OVERLAP"),
+    ([{"find": "", "replace": "wire"}], "INVALID_EDITS"),
+    ([{"find": "left", "replace": "wire", "path": "elsewhere"}], "INVALID_EDITS"),
+])
+def test_exact_edit_rejects_unbound_edits(edits, code):
+    with pytest.raises(ProviderError, match=code):
+        apply_exact_edits("logic left;\nlogic right;", edits)
+
+
+def test_edit_provider_retains_reference_and_applies_only_to_bound_candidate(monkeypatch):
+    captured = []
+
+    def complete(_budget, _target, arguments):
+        captured.append(arguments[1])
+        return [{"find": "y = 0", "replace": "y = a"}], 81, 12
+
+    monkeypatch.setattr("rtl_engine.candidate_providers._request_response", complete)
+    reference = "module top(input a, output y); assign y = a; endmodule"
+    candidate = reference.replace("y = a", "y = 0")
+    request = CandidateRequest("top", "top.sv", reference, "ref-digest", "area", 2, (),
+                               seed=CandidateSeed("candidate_0001", "seed-digest", candidate, "refine"),
+                               constraints={"parameters": {"TEST": 1}})
+    provider = ChatProvider("coder", Location.LOCAL, proposal_format=EXACT_EDITS)
+    answer = provider.propose(request, ExecutionBudget(time.monotonic() + 1, Event()))
+    payload, = captured
+    data = json.loads(payload["messages"][1]["content"])
+    assert data["reference_rtl"] == reference and data["candidate_rtl"] == candidate
+    assert data["edit_base"] == "candidate_rtl" and data["constraints"]["parameters"] == {"TEST": 1}
+    assert answer.rtl == reference and answer.output_tokens == 12
+    assert payload["max_tokens"] == EDIT_TOKEN_LIMIT
+    evidence = provider.request_evidence(request)
+    assert evidence["seed"] == payload["seed"] and evidence["reference_snapshot_sha256"] == "ref-digest"
+    with pytest.raises(ValueError, match="local llama.cpp"):
+        ChatProvider("coder", Location.SERVER, endpoint="https://example.invalid/v1/chat/completions",
+                     proposal_format=EXACT_EDITS)
 
 
 def test_real_repair_then_refinement_threads_only_bound_evidence(tmp_path):

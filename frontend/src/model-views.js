@@ -39,8 +39,10 @@ export function profileRouting(profile) {
     ["Generator", routing.roles.generate?.model ?? "Existing RTL file"],
     ["Repairer", routing.roles.repair?.model ?? "—"],
     ["Reviewer", routing.roles.review?.model ?? "—"],
+    (routing.roles.generate?.proposal_format || routing.roles.repair?.proposal_format) &&
+      ["Model response", routing.roles.generate?.proposal_format ?? routing.roles.repair.proposal_format],
     ["Replay control", profile.optimization.replay_control],
-  ]);
+  ].filter(Boolean));
 }
 
 export function modelManager(ctx) {

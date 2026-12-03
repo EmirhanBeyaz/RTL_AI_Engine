@@ -247,13 +247,24 @@ function structure(ctx, analysis = false) {
 function demo(ctx) {
   const decoder = ctx.profiles.find(profile => profile.name === "cv32e40p_decoder_rv32imfc" &&
     profile.operations.includes("optimize"));
+  const experiments = [
+    ["cv32e40p_ec03_independent", "Independent Proposals"],
+    ["cv32e40p_ec03_evidence", "Refine from Evidence"],
+    ["cv32e40p_ec03_replay_control", "Replay negative control"],
+  ].filter(([name]) => ctx.profiles.some(profile => profile.name === name && profile.operations.includes("optimize")));
+  function configure(name) {
+    ctx.actions.profile(name);
+    ctx.actions.go("studio");
+  }
   return h("div", { class: "stack" }, panel("CV32E40P module walkthrough",
     note("Use the RV32IMFC decoder profile to inspect the module, optimize the input candidates and examine the corresponding proof and measurement."),
-    h("div", { class: "actions" }, decoder ? button("Configure decoder run", () => {
-      ctx.actions.profile(decoder.name); ctx.actions.go("studio");
-    }, { kind: "primary" }) : jump("launcher", ctx, "Choose profile", "button"),
+    h("div", { class: "actions" }, decoder ? button("Configure decoder run", () => configure(decoder.name),
+      { kind: "primary" }) : jump("launcher", ctx, "Choose profile", "button"),
       jump("formal", ctx, "Review proof", "button"),
       jump("metrics", ctx, "Review measurement", "button"))),
+    experiments.length > 0 && panel("Live CV32E40P decoder experiments",
+      note("The two strategies start from the pinned reference. The replay control begins with the declared failing RTL file."),
+      h("div", { class: "actions" }, experiments.map(([name, label]) => button(label, () => configure(name))))),
     selectedSummary(ctx));
 }
 

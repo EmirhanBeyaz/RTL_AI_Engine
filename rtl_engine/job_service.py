@@ -22,6 +22,7 @@ NAME = re.compile(r"[A-Za-z0-9_-]{1,80}")
 OPERATIONS = {"inspect", "evaluate", "optimize"}
 ARTIFACT_LIMIT = 16 * 1024 * 1024
 DIFF_INPUT_LIMIT = 128 * 1024
+STRATEGIES = {strategy.name: strategy for strategy in (IndependentProposals, RefineFromEvidence)}
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ class JobProfile:
     parameters: dict
     routing: dict | None
     replay_control: str | None
+    strategy: str
 
     def unchanged(self):
         return all(path.is_file() and sha256(path) == digest for path, digest in self.inputs.items())
@@ -55,7 +57,7 @@ def _control_provider(config, target, name):
 
 def _profile(name, spec, base):
     fields = {"manifest", "model_routes", "target_file", "operations", "timeout_seconds",
-              "max_candidates", "candidate_seconds", "objective", "max_area_um2", "replay_control"}
+              "max_candidates", "candidate_seconds", "objective", "max_area_um2", "replay_control", "strategy"}
     if not NAME.fullmatch(name) or not isinstance(spec, dict) or set(spec) - fields:
         raise ValueError("Invalid API profile name or fields")
     operations = spec.get("operations")
@@ -106,8 +108,13 @@ def _profile(name, spec, base):
             if control:
                 raise ValueError("Replay control requires model routes")
             FileProvider.from_config(config, target)
-    elif routes_path or control:
-        raise ValueError("Model routes and replay control require the optimize operation")
+    elif routes_path or control or "strategy" in spec:
+        raise ValueError("Model routes, replay control and strategy require the optimize operation")
+    strategy = spec.get("strategy", RefineFromEvidence.name if routing else IndependentProposals.name)
+    if type(strategy) is not str or strategy not in STRATEGIES:
+        raise ValueError("Invalid API optimization strategy")
+    if control and strategy != RefineFromEvidence.name:
+        raise ValueError("Replay control requires refine_from_evidence")
     limits = Limits(spec.get("max_candidates", 8), spec.get("timeout_seconds", 600), spec.get("candidate_seconds", 120))
     if control and limits.candidates < 2:
         raise ValueError("Replay control needs a candidate budget of at least two")
@@ -119,7 +126,7 @@ def _profile(name, spec, base):
     policy = ConstrainedMinimum(ARRIVAL if objective == "timing" else AREA, spec.get("max_area_um2"))
     identity = fingerprint({"spec": spec, "inputs": {str(path): digest for path, digest in inputs.items()}})
     profile = JobProfile(name, manifest, routes_path, target, tuple(operations), limits, policy, inputs,
-                         identity, remote, config.top, config.parameters, routing, control)
+                         identity, remote, config.top, config.parameters, routing, control, strategy)
     if not profile.unchanged():
         raise ValueError("API profile changed during startup")
     return profile
@@ -248,7 +255,7 @@ class JobEngine:
                                   "candidate_source": ("replay_control" if p.replay_control else
                                                        "model_routes" if p.routing else "files"),
                                   "replay_control": p.replay_control, "model_routing": p.routing,
-                                  "strategy": RefineFromEvidence.name if p.routing else IndependentProposals.name}
+                                  "strategy": p.strategy}
                  if "optimize" in p.operations else None}
                 for p in self.profiles.values()]
 
@@ -290,7 +297,7 @@ class JobEngine:
                 if not profile.unchanged():
                     return {"native_status": "NOT_RUN", "error_code": "PROFILE_CHANGED"}
                 report = optimize(config, profile.target, provider, profile.policy, profile.limits, self.store, output,
-                                  strategy=RefineFromEvidence() if routes else None, cancel=cancel,
+                                  strategy=STRATEGIES[profile.strategy](), cancel=cancel,
                                   allow_remote_source=request["allow_remote_source"], model_routes=routes)
             elif not profile.unchanged():
                 return {"native_status": "NOT_RUN", "error_code": "PROFILE_CHANGED"}

@@ -34,6 +34,7 @@ ERROR_CODES = {
     "RESPONSE_TOO_LARGE", "FILE_UNREADABLE", "HTTP_ERROR", "INVALID_RESPONSE",
     "LOCAL_ENDPOINT_UNAVAILABLE", "LOCAL_ONLY_UNCONFIRMED", "WORKER_EXITED", "TIMEOUT",
     "REMOTE_ENDPOINT_UNAVAILABLE", "PROVIDER_AUTH", "PROVIDER_CREDENTIAL_MISSING",
+    "INVALID_EDITS", "EDIT_ANCHOR_NOT_FOUND", "EDIT_ANCHOR_AMBIGUOUS", "EDIT_OVERLAP",
 }
 
 
@@ -404,6 +405,9 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
                 if role == "repair" and model_routes.repair is not None:
                     active_provider = model_routes.repair
                 attempt["model_call"] = {"role": role, "provider": routing["roles"][role], "status": "RUNNING"}
+                request_evidence = getattr(active_provider, "request_evidence", None)
+                if callable(request_evidence):
+                    attempt["model_call"]["request_evidence"] = request_evidence(request)
             if request.seed:
                 attempt["feedback_context"] = {
                     "purpose": request.seed.purpose, "prior_candidate": request.seed.attempt,

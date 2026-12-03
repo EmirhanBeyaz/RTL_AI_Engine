@@ -32,6 +32,8 @@ Faz D backend API, asenkron iş kuyruğu, iptal, native sonuç ve RTL farkı/VCD
 
 3 Aralık UI-02, iki çevrimdışı CPU modeliyle tarayıcıdan gerçek ALU üretimi, karşı örnekle onarım ve danışman incelemesini doğruladı. Profil kataloğu ve iş kanıtı model rotalarını gösterir. Dosya tabanlı CV32E40P decoder demo akışı ayrı olarak doğrulandı. Sıradaki hedef canlı modeli sabit parametreli CV32E40P decoder modülüne uygulayıp tekrar üretilebilir gösterim kanıtını toplamaktır. Dış sağlayıcılar ve GPU kabulü açık. [UI-02 kapsamı ve kanıtları](ACADEMIC_DEMO_UI_02.md).
 
+3 Aralık EC-03, sabit RV32IMFC decoder için bağımsız canlı model ve kanıttan iyileştirme kollarını gerçek tarayıcı/API üzerinden çalıştırdı. İki yapılandırılmış yanıt ailesindeki adaylar checkout'a yazılmadan yanıt veya scope kapısında elendi. Ayrı negatif kontrol EQY FAIL ve özgün RTL replay PASS verdi. Reviewer ve Repairer çağrıları süre sınırına ulaştı. Hazır dosya kazanımı önceki mühendislik karşılaştırması olarak geçerlidir. Sıradaki hedef, ölçülebilir biçimde daha çok geçerli aday üretmek için HKL'ye bağlı küçük düzenleme bölgelerini sınamaktır. [EC-03 sonuçları](EC03_CV32E40P_LIVE_OPTIMIZATION.md).
+
 ## 1. Ürün amacı ve mimari sınır
 
 RTL AI Engine, gerçek dijital donanım ve işlemci IP projelerini analiz eden, optimizasyon bölgeleri belirleyen, aday tasarım üreten ve bunları formel doğrulama/ölçümden geçiren genel bir EDA araştırma platformudur. RISC-V, ilk gerçek test platformudur; çekirdek altyapının zorunlu ISA'sı değildir.

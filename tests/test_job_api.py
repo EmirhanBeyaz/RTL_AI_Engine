@@ -163,7 +163,7 @@ def test_catalog_exposes_declared_demo_limits_and_file_provenance():
     assert "path" not in decoder and decoder["optimize_requires_remote_source"] is False
 
 
-def model_profiles(tmp_path, *, remote=False, control=None):
+def model_profiles(tmp_path, *, remote=False, control=None, strategy=None):
     local = {"adapter": "llama_cpp", "model": "qwen-local", "port": 15555}
     reviewer = {"adapter": "cloud", "model": "cloud-model",
                 "endpoint": "https://example.invalid/private-route/chat/completions",
@@ -176,6 +176,8 @@ def model_profiles(tmp_path, *, remote=False, control=None):
             "operations": ["optimize"], "model_routes": "routes.json", "max_candidates": 2}
     if control is not None:
         spec["replay_control"] = control
+    if strategy is not None:
+        spec["strategy"] = strategy
     profiles = tmp_path / "profiles.json"
     profiles.write_text(json.dumps({"schema_version": 1, "profiles": {"model_job": spec}}))
     return profiles
@@ -226,6 +228,16 @@ def test_local_replay_catalog_preserves_control_origin(tmp_path):
         engine.request(job)
     with pytest.raises(ValueError, match="INVALID_JOB_REQUEST"):
         engine.request({**job, "replay_control": "shift_bug"})
+
+
+def test_operator_can_select_independent_model_strategy(tmp_path):
+    path = model_profiles(tmp_path, strategy="independent_proposals")
+    engine = JobEngine(load_job_profiles(path), None)
+    assert engine.catalog()[0]["optimization"]["strategy"] == "independent_proposals"
+    with pytest.raises(ValueError, match="Replay control requires refine_from_evidence"):
+        load_job_profiles(model_profiles(tmp_path, control="shift_bug", strategy="independent_proposals"))
+    with pytest.raises(ValueError, match="Invalid API optimization strategy"):
+        load_job_profiles(model_profiles(tmp_path, strategy="unknown_method"))
 
 
 def test_http_real_alu_result_diff_and_counterexample(tmp_path):
