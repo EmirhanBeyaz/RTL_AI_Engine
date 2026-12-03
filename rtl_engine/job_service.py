@@ -14,7 +14,9 @@ from .eda_runner import tool_environment
 from .execution import ExecutionBudget, execution_budget, sha256
 from .experiment_manager import evaluate, fingerprint
 from .model_routes import load_model_routes
-from .optimization import ARRIVAL, AREA, ConstrainedMinimum, Limits, RefineFromEvidence, optimize
+from .optimization import (
+    ARRIVAL, AREA, ConstrainedMinimum, IndependentProposals, Limits, RefineFromEvidence, optimize,
+)
 
 NAME = re.compile(r"[A-Za-z0-9_-]{1,80}")
 OPERATIONS = {"inspect", "evaluate", "optimize"}
@@ -34,14 +36,26 @@ class JobProfile:
     inputs: dict
     digest: str
     remote: bool
+    top: str
+    parameters: dict
+    routing: dict | None
+    replay_control: str | None
 
     def unchanged(self):
         return all(path.is_file() and sha256(path) == digest for path, digest in self.inputs.items())
 
 
+def _control_provider(config, target, name):
+    if not any(candidate.name == name and candidate.expected_equivalence == "FAIL"
+               for candidate in config.candidates):
+        raise ValueError("Replay control must name a manifest candidate with expected equivalence FAIL")
+    files = FileProvider.from_config(config, target)
+    return FileProvider(item for item in files.candidates if item[0] == name)
+
+
 def _profile(name, spec, base):
     fields = {"manifest", "model_routes", "target_file", "operations", "timeout_seconds",
-              "max_candidates", "candidate_seconds", "objective", "max_area_um2"}
+              "max_candidates", "candidate_seconds", "objective", "max_area_um2", "replay_control"}
     if not NAME.fullmatch(name) or not isinstance(spec, dict) or set(spec) - fields:
         raise ValueError("Invalid API profile name or fields")
     operations = spec.get("operations")
@@ -59,17 +73,44 @@ def _profile(name, spec, base):
     if target is not None and target not in config.reference.files:
         raise ValueError("API profile target must be a compiled reference file")
     remote = False
+    routing = None
+    control = spec.get("replay_control")
+    if "replay_control" in spec and (type(control) is not str or not NAME.fullmatch(control)):
+        raise ValueError("Invalid replay control name")
     if "optimize" in operations:
         if target is None or config.measurement is None:
             raise ValueError("Optimize profile requires a target file and technology measurement")
         if routes_path:
             generator, routes = load_model_routes(routes_path)
-            remote = routes.describe(generator, True)["mode"] != "LOCAL"
+            configured = routes.describe(generator, True)
+            remote = configured["mode"] != "LOCAL"
+            if control:
+                if remote or routes.repair is None:
+                    raise ValueError("Replay control requires explicit LOCAL repair and LOCAL model routes")
+                generator = _control_provider(config, target, control)
+                control_path = generator.candidates[0][2]
+                inputs[control_path] = sha256(control_path)
+            routing = routes.describe(generator, True)
+            for role, provider in (("generate", generator), ("repair", routes.repair or generator),
+                                   ("review", routes.reviewer)):
+                if provider is not None:
+                    # Remote paths and credentials stay in the server. Report only local connection coordinates.
+                    port = getattr(provider, "port", None)
+                    if getattr(provider, "endpoint", None) is not None and provider.identity.location == "LOCAL":
+                        port = provider.endpoint[2]
+                    routing["roles"][role]["connection"] = (
+                        f"http://127.0.0.1:{port}" if port else
+                        "HTTPS · operator configured" if provider.identity.location != "LOCAL" else None
+                    )
         else:
+            if control:
+                raise ValueError("Replay control requires model routes")
             FileProvider.from_config(config, target)
-    elif routes_path:
-        raise ValueError("model_routes requires the optimize operation")
+    elif routes_path or control:
+        raise ValueError("Model routes and replay control require the optimize operation")
     limits = Limits(spec.get("max_candidates", 8), spec.get("timeout_seconds", 600), spec.get("candidate_seconds", 120))
+    if control and limits.candidates < 2:
+        raise ValueError("Replay control needs a candidate budget of at least two")
     if limits.runtime_seconds > 3600 or limits.candidate_seconds > 3600:
         raise ValueError("API profile time budgets cannot exceed one hour")
     objective = spec.get("objective", "area")
@@ -77,7 +118,8 @@ def _profile(name, spec, base):
         raise ValueError("Invalid API profile objective")
     policy = ConstrainedMinimum(ARRIVAL if objective == "timing" else AREA, spec.get("max_area_um2"))
     identity = fingerprint({"spec": spec, "inputs": {str(path): digest for path, digest in inputs.items()}})
-    profile = JobProfile(name, manifest, routes_path, target, tuple(operations), limits, policy, inputs, identity, remote)
+    profile = JobProfile(name, manifest, routes_path, target, tuple(operations), limits, policy, inputs,
+                         identity, remote, config.top, config.parameters, routing, control)
     if not profile.unchanged():
         raise ValueError("API profile changed during startup")
     return profile
@@ -198,7 +240,16 @@ class JobEngine:
 
     def catalog(self):
         return [{"name": p.name, "operations": p.operations, "target_file": p.target,
-                 "profile_sha256": p.digest, "optimize_requires_remote_source": p.remote}
+                 "profile_sha256": p.digest, "optimize_requires_remote_source": p.remote,
+                 "top": p.top, "parameters": dict(p.parameters),
+                 "optimization": {"policy": p.policy.describe(), "max_candidates": p.limits.candidates,
+                                  "runtime_seconds": p.limits.runtime_seconds,
+                                  "candidate_seconds": p.limits.candidate_seconds,
+                                  "candidate_source": ("replay_control" if p.replay_control else
+                                                       "model_routes" if p.routing else "files"),
+                                  "replay_control": p.replay_control, "model_routing": p.routing,
+                                  "strategy": RefineFromEvidence.name if p.routing else IndependentProposals.name}
+                 if "optimize" in p.operations else None}
                 for p in self.profiles.values()]
 
     def request(self, data):
@@ -232,6 +283,8 @@ class JobEngine:
                 routes = None
                 if profile.routes_path:
                     provider, routes = load_model_routes(profile.routes_path)
+                    if profile.replay_control:
+                        provider = _control_provider(config, profile.target, profile.replay_control)
                 else:
                     provider = FileProvider.from_config(config, profile.target)
                 if not profile.unchanged():

@@ -6,6 +6,10 @@ Git deposu motor kodunu, RTL örneklerini, konfigürasyonları, testleri ve tekn
 
 Tarihsel raporlardaki `artifacts/` bağlantılarının bir bölümü yerel arşive aittir. Dondurulmuş çekirdek deneyleri ve bunlara bağlı tam regresyon testleri ilgili tarihsel kanıt paketlerini gerektirir. Bağımsız modül ve API koşuları yeni klonda araç kurulumu sonrasında yeniden üretilebilir. [Backend kullanım kılavuzu](docs/ACADEMIC_DEMO_BACKEND_API.md).
 
+Yerel grafik arayüz, mevcut `serve` komutunun `--workbench` seçeneğiyle açılır. Profil seçimi, iş kuyruğu, formel kanıt, alan ve zamanlama ölçümü, RTL farkı ve karşı örnek VCD'si tek çalışma alanından erişilebilir. [Arayüz kurulumu ve doğrulama kayıtları](docs/ACADEMIC_DEMO_FRONTEND.md).
+
+İki sabit çevrimdışı llama.cpp modeliyle ALU aday üretimini, karşı örnekle onarımı ve danışman incelemesini çalıştırmak için yerel model başlatıcısı kullanılabilir. [UI-02 kurulumu ve kanıtlar](docs/ACADEMIC_DEMO_UI_02.md).
+
 Motor v1/v2 manifest, çok dosyalı RTL snapshot'ı, hiyerarşi analizi, lint, EQY, karşı örnek tekrarı, Yosys sentezi ve SQLite deney geçmişini destekler. `optimize` komutu dosyadan veya modelden gelen kombinasyonel adayları ölçer ve ispatlı alan veya zamanlama iyileşmesini seçer. Çevrimdışı model üretimi, onarım ve ayrı bir modelin aday incelemesi gerçek EDA ile doğrulandı. Özgün araştırma algoritması henüz seçilmedi. [Faz A sonuçları](docs/ACADEMIC_DEMO_PHASE_A.md), [Faz B canlı model kanıtı](docs/ACADEMIC_DEMO_PHASE_B.md), [Faz C model yönlendirme](docs/ACADEMIC_DEMO_PHASE_C.md).
 
 Sıralı devreler için ayrı `verify-sequential` komutu senkron reset veya açık dört fazlı asenkron reset sözleşmesiyle SBY/Bitwuzla ispatı ve özgün RTL'de Icarus tekrarı yapar. CV32E40P OBI bloğunda asenkron kontrol doğrulandı; bu akış sleep/core clock-gating veya tam çekirdek proof'u sağlamaz.

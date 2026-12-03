@@ -139,6 +139,95 @@ def http(server, method, path, data=None, *, token=TOKEN, origin=None):
     return code, json.loads(content) if b"application/json" in head else content
 
 
+def test_workbench_serves_only_local_public_assets_with_protected_api():
+    service = SimpleNamespace(server_port=8765, token=TOKEN, engine=None, queue=None, workbench=True)
+    code, index = http(service, "GET", "/workbench/", token=None)
+    assert code == 200 and b"RTL AI Engine" in index and TOKEN.encode() not in index
+    assert http(service, "GET", "/workbench/src/api.js", token=None)[0] == 200
+    assert http(service, "GET", "/workbench/", token=None, origin="https://untrusted.invalid")[0] == 403
+    assert http(service, "GET", "/workbench/src/../../.git/config")[0] == 404
+    assert http(service, "GET", "/v1/profiles", token=None)[0] == 401
+    service.workbench = False
+    assert http(service, "GET", "/workbench/")[0] == 404
+
+
+def test_catalog_exposes_declared_demo_limits_and_file_provenance():
+    engine = JobEngine(load_job_profiles(PROJECT / "configs/demo_job_profiles.json"), None)
+    decoder = next(p for p in engine.catalog() if p["name"] == "cv32e40p_decoder_rv32imfc")
+    assert decoder["parameters"] == {"FPU": 1, "ZFINX": 0}
+    assert decoder["optimization"] == {
+        "policy": {"name": "constrained_minimum", "metric": "delay_ns", "max_area_um2": 255},
+        "max_candidates": 2, "runtime_seconds": 180, "candidate_seconds": 60, "candidate_source": "files",
+        "replay_control": None, "model_routing": None, "strategy": "independent_proposals",
+    }
+    assert "path" not in decoder and decoder["optimize_requires_remote_source"] is False
+
+
+def model_profiles(tmp_path, *, remote=False, control=None):
+    local = {"adapter": "llama_cpp", "model": "qwen-local", "port": 15555}
+    reviewer = {"adapter": "cloud", "model": "cloud-model",
+                "endpoint": "https://example.invalid/private-route/chat/completions",
+                "key_env": "PRIVATE_ENV_NAME"} if remote else {
+                    "adapter": "ollama", "model": "reviewer", "port": 15556}
+    (tmp_path / "routes.json").write_text(json.dumps({
+        "schema_version": 1, "generate": local, "repair": local, "review": reviewer,
+    }))
+    spec = {"manifest": str(PROJECT / "configs/alu4_ppa_validation.json"), "target_file": "reference.sv",
+            "operations": ["optimize"], "model_routes": "routes.json", "max_candidates": 2}
+    if control is not None:
+        spec["replay_control"] = control
+    profiles = tmp_path / "profiles.json"
+    profiles.write_text(json.dumps({"schema_version": 1, "profiles": {"model_job": spec}}))
+    return profiles
+
+
+def test_model_catalog_shows_safe_deployments_and_requires_remote_consent(tmp_path):
+    engine = JobEngine(load_job_profiles(model_profiles(tmp_path, remote=True)), None)
+    service = SimpleNamespace(server_port=8765, token=TOKEN, engine=engine, queue=None)
+    code, payload = http(service, "GET", "/v1/profiles")
+    assert code == 200
+    profile = payload["profiles"][0]
+    routing = profile["optimization"]["model_routing"]
+    assert profile["optimize_requires_remote_source"] is True
+    assert routing["mode"] == "HYBRID"
+    assert routing["roles"]["generate"]["connection"] == "http://127.0.0.1:15555"
+    remote = routing["roles"]["review"]
+    assert remote["connection"] == "HTTPS · operator configured"
+    assert len(remote["deployment_sha256"]) == 64
+    assert all(value not in json.dumps(payload) for value in
+               ("PRIVATE_ENV_NAME", "private-route", "example.invalid"))
+    request = {"profile": "model_job", "operation": "optimize"}
+    assert http(service, "POST", "/v1/jobs", request) == (400, {"error": "REMOTE_SOURCE_PERMISSION_REQUIRED"})
+    assert engine.request({**request, "allow_remote_source": True})["allow_remote_source"]
+
+
+@pytest.mark.parametrize("remote, control, error", [
+    (True, "shift_bug", "explicit LOCAL"),
+    (False, "shared_arithmetic", "expected equivalence FAIL"),
+    (False, "nonexistent", "expected equivalence FAIL"),
+])
+def test_replay_control_is_local_and_declared_negative(tmp_path, remote, control, error):
+    with pytest.raises(ValueError, match=error):
+        load_job_profiles(model_profiles(tmp_path, remote=remote, control=control))
+
+
+def test_local_replay_catalog_preserves_control_origin(tmp_path):
+    profile = load_job_profiles(model_profiles(tmp_path, control="shift_bug"))["model_job"]
+    assert PROJECT / "benchmarks/alu4/incorrect_shift.sv" in profile.inputs
+    engine = JobEngine({profile.name: profile}, None)
+    info = engine.catalog()[0]["optimization"]
+    assert info["replay_control"] == "shift_bug" and info["candidate_source"] == "replay_control"
+    assert info["strategy"] == "refine_from_evidence"
+    roles = info["model_routing"]["roles"]
+    assert roles["generate"] == {"provider": "files", "model": None, "location": "LOCAL", "connection": None}
+    assert roles["repair"]["model"] == "qwen-local" and roles["review"]["connection"] == "http://127.0.0.1:15556"
+    job = {"profile": profile.name, "operation": "optimize", "allow_remote_source": True}
+    with pytest.raises(ValueError, match="UNEXPECTED_REMOTE_SOURCE_PERMISSION"):
+        engine.request(job)
+    with pytest.raises(ValueError, match="INVALID_JOB_REQUEST"):
+        engine.request({**job, "replay_control": "shift_bug"})
+
+
 def test_http_real_alu_result_diff_and_counterexample(tmp_path):
     store = ExperimentStore(tmp_path / "experiments.sqlite3")
     engine = JobEngine(load_job_profiles(PROJECT / "configs/demo_job_profiles.json"), store)

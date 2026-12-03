@@ -1,0 +1,120 @@
+/** @typedef {{name: string, operations: string[], target_file: string|null, profile_sha256: string, optimize_requires_remote_source: boolean, top?: string, parameters?: Record<string, number>, optimization?: object|null}} Profile */
+/** @typedef {{size: number, sha256: string}} Binding */
+/** @typedef {{id: string, profile: string, operation: string, status: string, profile_sha256: string, created_utc: string, started_utc: string|null, finished_utc: string|null, error_code: string|null, outcome: {native_status: string, run_id?: string|null, result?: Binding, artifacts?: Record<string, Binding>}|null}} Job */
+
+export const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
+export const jobId = value => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
+const name = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(value);
+const sha = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+const lifecycle = new Set(["QUEUED", "RUNNING", "CANCELLING", "CANCELLED", "COMPLETED", "FAILED", "TIMEOUT", "INTERRUPTED"]);
+const operations = new Set(["inspect", "evaluate", "optimize"]);
+export const artifactId = value => typeof value === "string" && /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(value);
+
+export class ApiError extends Error {
+  constructor(status, code) {
+    super(code);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function requireShape(ok, code = "INVALID_API_RESPONSE") {
+  if (!ok) throw new ApiError(0, code);
+}
+
+const binding = value => isObject(value) && Number.isSafeInteger(value.size) && value.size >= 0 && sha(value.sha256);
+const profile = value => isObject(value) && name(value.name) &&
+  Array.isArray(value.operations) && value.operations.every(op => operations.has(op)) &&
+  (value.target_file === null || typeof value.target_file === "string") &&
+  sha(value.profile_sha256) && typeof value.optimize_requires_remote_source === "boolean";
+
+export function decodeJob(value) {
+  const outcome = value?.outcome;
+  requireShape(isObject(value) && jobId(value.id) && name(value.profile) &&
+    operations.has(value.operation) && lifecycle.has(value.status) && sha(value.profile_sha256) &&
+    typeof value.created_utc === "string" && [value.started_utc, value.finished_utc, value.error_code]
+      .every(item => item === null || typeof item === "string") &&
+    (outcome === null || (isObject(outcome) && typeof outcome.native_status === "string" &&
+      (outcome.result === undefined || binding(outcome.result)) &&
+      (outcome.artifacts === undefined || (isObject(outcome.artifacts) &&
+        Object.entries(outcome.artifacts).every(([id, item]) => artifactId(id) && binding(item)))))));
+  return value;
+}
+
+export function decodeResult(value, job) {
+  requireShape(isObject(value) && value.status === job.outcome?.native_status, "RESULT_JOB_MISMATCH");
+  if (job.operation === "inspect") {
+    requireShape(value.kind === "design_inspection" && value.schema_version === 1 &&
+      typeof value.proof === "string" && typeof value.measurement === "string", "UNSUPPORTED_RESULT_SCHEMA");
+  } else {
+    requireShape((job.operation === "optimize" ? value.kind === "module_optimization" && value.schema_version === 1
+      : [2, 6].includes(value.schema_version) && value.kind === undefined) &&
+      value.run_id === job.outcome.run_id && Array.isArray(value.trials) &&
+      value.trials.every(trial => isObject(trial) && name(trial.name)) &&
+      (value.attempts === undefined || (Array.isArray(value.attempts) &&
+        value.attempts.every(attempt => isObject(attempt) && typeof attempt.status === "string"))),
+    "UNSUPPORTED_RESULT_SCHEMA");
+  }
+  return value;
+}
+
+export function createApi(onUnauthorized, fetcher = fetch) {
+  let credential = "";
+
+  async function request(path, method = "GET", body, raw = false) {
+    const headers = { Authorization: `Bearer ${credential}` };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    let response;
+    try {
+      response = await fetcher(`/v1/${path}`, { method, headers, cache: "no-store", redirect: "error",
+        signal: AbortSignal.timeout(12000), body: body === undefined ? undefined : JSON.stringify(body) });
+    } catch {
+      throw new ApiError(0, "ENGINE_UNREACHABLE");
+    }
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 401) onUnauthorized();
+      throw new ApiError(response.status, typeof data.error === "string" ? data.error : "HTTP_ERROR");
+    }
+    if (raw) return new Uint8Array(await response.arrayBuffer());
+    return response.json().catch(() => { throw new ApiError(0, "INVALID_API_RESPONSE"); });
+  }
+
+  function jobPath(id) {
+    requireShape(jobId(id), "INVALID_JOB_ID");
+    return `jobs/${id}`;
+  }
+
+  return {
+    authorize(value) { credential = value; },
+    clear() { credential = ""; },
+    async profiles() {
+      const data = await request("profiles");
+      requireShape(Array.isArray(data?.profiles) && data.profiles.every(profile));
+      return data.profiles;
+    },
+    async jobs() {
+      const data = await request("jobs?limit=40");
+      requireShape(Array.isArray(data?.jobs));
+      return data.jobs.map(decodeJob);
+    },
+    async job(id) {
+      const job = decodeJob(await request(jobPath(id)));
+      requireShape(job.id === id, "RESULT_JOB_MISMATCH");
+      return job;
+    },
+    async submit(body) { return decodeJob(await request("jobs", "POST", body)); },
+    async cancel(id) { return decodeJob(await request(`${jobPath(id)}/cancel`, "POST")); },
+    async result(job) {
+      const bytes = await request(`${jobPath(job.id)}/result`, "GET", undefined, true);
+      const text = new TextDecoder().decode(bytes);
+      let value;
+      try { value = JSON.parse(text); } catch { throw new ApiError(0, "INVALID_API_RESPONSE"); }
+      return { value: decodeResult(value, job), text, bytes };
+    },
+    async artifact(id, asset) {
+      requireShape(artifactId(asset), "INVALID_ARTIFACT_ID");
+      return request(`${jobPath(id)}/artifacts/${encodeURIComponent(asset)}`, "GET", undefined, true);
+    },
+  };
+}

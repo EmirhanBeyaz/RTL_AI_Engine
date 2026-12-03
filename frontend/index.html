@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>RTL AI Engine — Workbench</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./src/styles.css">
+  <script type="module" src="./src/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#workspace">Skip to workspace</a>
+  <header id="topbar" class="topbar"></header>
+  <div id="layout" class="layout">
+    <nav id="navigation" aria-label="Workspaces" class="navigation"></nav>
+    <main id="workspace" tabindex="-1"></main>
+    <aside id="inspector" class="inspector" aria-label="Run inspector"></aside>
+  </div>
+  <footer id="statusbar" class="statusbar"></footer>
+  <div id="announcement" class="sr-only" role="status"></div>
+</body>
+</html>

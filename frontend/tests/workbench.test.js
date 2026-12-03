@@ -1,0 +1,172 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createApi, decodeJob, decodeResult } from "../src/api.js";
+import { candidateOrigin, chosen, comparable, matchingCall, modelEvents, number, tone } from "../src/model.js";
+import { href, parseRoute, routes } from "../src/navigation.js";
+import { parseVcd, timeLabel, valueAt } from "../src/vcd.js";
+
+const ID = "0".repeat(32);
+const DIGEST = "a".repeat(64);
+const makeJob = (fields = {}) => ({ id: ID, profile: "fixture", operation: "optimize",
+  profile_sha256: DIGEST, status: "COMPLETED", created_utc: "2026-12-03T00:00:00Z",
+  started_utc: null, finished_utc: null, error_code: null,
+  outcome: { native_status: "IMPROVED", run_id: "fixture-run" }, ...fields });
+
+function candidate() {
+  return { name: "candidate_0001", eligible: true, within_constraints: true, equivalence: { status: "PASS" },
+    technology_measurement: { status: "PASS", feasible: true, postmap_verification: { status: "PASS" },
+      artifact_binding: { status: "PASS" }, context_sha256: DIGEST } };
+}
+
+function result(trial) {
+  return { schema_version: 1, kind: "module_optimization", run_id: "fixture-run", status: "IMPROVED",
+    sources_unchanged: true, measurement_inputs_unchanged: true, tool_and_recipe_inputs_unchanged: true,
+    optimization_success: true, best: { name: trial.name }, trials: [trial] };
+}
+
+test("all 22 design routes share job and trial deep links", () => {
+  assert.equal(routes.size, 22);
+  for (const view of routes.keys()) assert.deepEqual(parseRoute(href(view, ID, "candidate_0001")),
+    { view, job: ID, trial: "candidate_0001" });
+  assert.deepEqual(parseRoute("#/absent/bad"), { view: "studio", job: null, trial: null });
+});
+
+test("status and units preserve missing values, warnings and legitimate zero", () => {
+  assert.equal(tone("FAIL"), "bad");
+  assert.equal(tone("TIMEOUT"), "warn");
+  assert.equal(tone("PASS"), "good");
+  assert.equal(number(null), "—");
+  assert.equal(number(0), "0.000");
+});
+
+test("selection requires native eligibility, proof, integrity and terminal completion", () => {
+  const trial = candidate();
+  const data = result(trial);
+  assert.equal(chosen(data, makeJob()), trial);
+  assert.equal(chosen(data, makeJob({ status: "CANCELLED" })), null);
+  assert.equal(chosen({ ...data, sources_unchanged: false }, makeJob()), null);
+  assert.equal(chosen({ ...data, optimization_success: false }, makeJob()), null);
+  trial.equivalence.status = "FAIL";
+  trial.counterexample_replay = { status: "PASS" };
+  assert.equal(chosen(data, makeJob()), null);
+  trial.equivalence.status = "PASS";
+  trial.technology_measurement.artifact_binding.status = "ERROR";
+  assert.equal(chosen(data, makeJob()), null);
+});
+
+test("comparison requires matching proof-bound measurement contexts", () => {
+  const a = candidate(), b = candidate();
+  assert.equal(comparable(a, b), true);
+  b.technology_measurement.context_sha256 = "other";
+  assert.equal(comparable(a, b), false);
+});
+
+test("candidate origins distinguish reference, prewritten control and model output", () => {
+  const files = { provider: "files", location: "LOCAL" };
+  const report = { provider: files, attempts: [
+    { name: "control", model_call: { provider: files, status: "PROPOSED" } },
+    { name: "repair", model_call: { provider: { provider: "llama_cpp", model: "coder" }, status: "PROPOSED" } },
+    { name: "timed_out", model_call: { provider: { provider: "llama_cpp", model: "coder" }, status: "TIMEOUT" } },
+  ] };
+  assert.equal(candidateOrigin(report, "reference"), "Reference");
+  assert.equal(candidateOrigin(report, "control"), "Existing RTL file");
+  assert.equal(candidateOrigin(report, "repair"), "Model-generated RTL");
+  assert.equal(candidateOrigin(report, "timed_out"), "Live model route");
+  assert.equal(candidateOrigin({}, "candidate"), null);
+});
+
+test("model activity binds replay to the recorded prior trial and its snapshot", () => {
+  const bad = { name: "control", source_sha256: DIGEST, equivalence: { status: "FAIL" },
+    counterexample_replay: { status: "PASS" } };
+  const feedback = { counterexample_included: true, prior_candidate: "control", prior_snapshot_sha256: DIGEST };
+  const report = { trials: [bad], attempts: [{ name: "repair", feedback_context: feedback,
+    model_call: { role: "repair", status: "PROVIDER_ERROR" } }] };
+  assert.equal(modelEvents(report)[0].replay, true);
+  assert.equal(modelEvents(report)[0].trial, undefined);
+  feedback.prior_snapshot_sha256 = "wrong";
+  assert.equal(modelEvents(report)[0].replay, false);
+  feedback.prior_snapshot_sha256 = DIGEST;
+  bad.counterexample_replay.status = "UNKNOWN";
+  assert.equal(modelEvents(report)[0].replay, false);
+});
+
+test("configured role matches only the recorded model and deployment in the selected run", () => {
+  const provider = { model: "qwen", provider: "llama_cpp", location: "LOCAL", deployment_sha256: DIGEST };
+  const call = { role: "review", provider, status: "COMPLETED", verdict: "NO_CONCERNS" };
+  const events = modelEvents({ attempts: [{ name: "negative", review: call }] });
+  assert.equal(matchingCall(events, "review", { ...provider, connection: "http://127.0.0.1:4321" }).call, call);
+  assert.equal(matchingCall(events, "repair", provider), undefined);
+  assert.equal(matchingCall(events, "review", { ...provider, deployment_sha256: "other" }), undefined);
+});
+
+test("validate canonical envelope, native status, version and run id", () => {
+  const job = makeJob();
+  const record = result(candidate());
+  assert.equal(decodeJob(job), job);
+  assert.equal(decodeResult(record, job), record);
+  assert.throws(() => decodeJob({ ...job, id: "../secrets" }), /INVALID_API_RESPONSE/);
+  assert.throws(() => decodeResult({ ...record, schema_version: 9 }, job), /UNSUPPORTED_RESULT_SCHEMA/);
+  assert.throws(() => decodeResult({ ...record, status: "PASS" }, job), /RESULT_JOB_MISMATCH/);
+  assert.throws(() => decodeResult({ ...record, run_id: "different" }, job), /UNSUPPORTED_RESULT_SCHEMA/);
+});
+
+test("credential stays in Authorization header, routes remain same-origin", async () => {
+  let seen;
+  const api = createApi(() => {}, (url, init) => {
+    seen = { url, init };
+    return Promise.resolve(new Response(JSON.stringify({ profiles: [] })));
+  });
+  api.authorize("fixture-credential");
+  assert.deepEqual(await api.profiles(), []);
+  assert.equal(seen.url, "/v1/profiles");
+  assert.equal(seen.init.headers.Authorization, "Bearer fixture-credential");
+  assert.equal(seen.init.redirect, "error");
+  assert.equal(seen.init.body, undefined);
+  await assert.rejects(api.artifact(ID, "../../private"), /INVALID_ARTIFACT_ID/);
+});
+
+test("unauthorized response triggers disconnect and integrity errors remain distinct", async () => {
+  let disconnected = 0;
+  let status = 401;
+  const api = createApi(() => disconnected++, () => Promise.resolve(new Response(
+    JSON.stringify({ error: status === 401 ? "AUTHENTICATION_REQUIRED" : "ARTIFACT_INTEGRITY_ERROR" }), { status })));
+  await assert.rejects(api.profiles(), /AUTHENTICATION_REQUIRED/);
+  assert.equal(disconnected, 1);
+  status = 409;
+  await assert.rejects(api.artifact(ID, "candidate_1.counterexample"), /ARTIFACT_INTEGRITY_ERROR/);
+  assert.equal(disconnected, 1);
+});
+
+test("native JSON download retains exact server bytes", async () => {
+  const original = JSON.stringify(result(candidate()), null, 4) + "\n";
+  const api = createApi(() => {}, () => Promise.resolve(new Response(original)));
+  const read = await api.result(makeJob());
+  assert.equal(read.value.status, "IMPROVED");
+  assert.equal(new TextDecoder().decode(read.bytes), original);
+});
+
+const header = "$scope module top $end $var wire 4 ! data [3:0] $end $var wire 1 & flag $end $upscope $end $enddefinitions $end";
+
+test("timed VCD preserves bus width, digital X/Z, declaration scope and ticks", () => {
+  const trace = parseVcd(`$timescale 10 ps $end ${header} $dumpvars b01 ! x& $end #4 bZ ! 1& #5 bX01 !`);
+  assert.equal(trace.signals[0].name, "top.data");
+  assert.equal(trace.signals[0].range, "[3:0]");
+  assert.equal(valueAt(trace.signals[0], 0), "0001");
+  assert.equal(valueAt(trace.signals[0], 4), "zzzz");
+  assert.equal(valueAt(trace.signals[0], 5), "xx01");
+  assert.equal(valueAt(trace.signals[1], 3), "x");
+  assert.equal(timeLabel(trace, 4), "40 ps");
+});
+
+test("Yosys trace without timescale or dumpvars terminator displays raw ticks", () => {
+  const trace = parseVcd(`${header} $dumpvars #1 b10 ! 0& #2`);
+  assert.equal(trace.timescale, null);
+  assert.equal(trace.end, 2);
+  assert.equal(timeLabel(trace, 1), "1 tick");
+});
+
+test("malformed and unsupported VCD fail explicitly", () => {
+  for (const source of ["<not vcd>", `${header} #2 0& #1`, `${header} #1 b00110 !`, `${header} r22 !`]) {
+    assert.throws(() => parseVcd(source));
+  }
+});

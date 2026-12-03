@@ -66,6 +66,7 @@ def main(argv=None):
     service.add_argument("--profiles", required=True, type=Path)
     service.add_argument("--state-root", type=Path, default=PROJECT / "artifacts/api")
     service.add_argument("--port", type=int, default=8765)
+    service.add_argument("--workbench", action="store_true", help="Serve the local graphical workbench")
     run = commands.add_parser("evaluate", help="JSON manifestindeki RTL örneklerini değerlendir")
     run.add_argument("config", type=Path)
     run.add_argument("--output-root", type=Path, default=PROJECT / "artifacts/experiments/runs")
@@ -112,7 +113,7 @@ def main(argv=None):
     try:
         if args.command == "serve":
             from .job_api import serve
-            return serve(args.profiles, args.state_root, args.db, args.port)
+            return serve(args.profiles, args.state_root, args.db, args.port, workbench=args.workbench)
         if args.command == "inspect-design":
             from .design_inspection import inspect_design
             result = inspect_design(load_config(args.config, allow_empty_candidates=True), args.output_root,

@@ -11,6 +11,8 @@ bash scripts/run_engine.sh serve --profiles configs/demo_job_profiles.json
 
 Varsayılan adres `http://127.0.0.1:8765`. API `Authorization: Bearer` başlığını bekler. Profil listesi, izinli işlemleri ve her profilin SHA-256 kimliğini gösterir. İstemci yalnız profil ve işlem adı seçer. Kaynak dosyaları, CLI komutları, bütçe, sağlayıcı uç noktaları ve anahtar değişkenleri sunucu tarafındaki profilde tanımlanır. Uzak bir model rotası bulunan iş için `allow_remote_source: true` açıkça gönderilir. Referans RTL iş başladığında mevcut kaynak snapshot mekanizmasıyla sabitlenir. Beklerken manifest veya model rota dosyası değişen iş `PROFILE_CHANGED` ile sonuçlanır. [Demo profilleri](../configs/demo_job_profiles.json).
 
+UI-02 ile profile eklenen `optimization.model_routing`, mod ve roller için model/sağlayıcı/konum/deployment özeti döndürür. LOCAL bağlantılarda loopback portu, uzak bağlantılarda operatör tarafından yapılandırılmış HTTPS bilgisi sunulur. Operatörün isteğe bağlı `replay_control` alanı aynı manifestte beklenen sonucu FAIL olan bir aday adı alır. İş, kontrol dosyasının ilk SHA'sına ve açık LOCAL Repairer rotasına bağlıdır. [UI-02 profilleri ve deney sözleşmesi](ACADEMIC_DEMO_UI_02.md).
+
 | HTTP uç noktası | Sonuç |
 |---|---|
 | `GET /v1/profiles` | Kullanılabilir profil ve işlem listesi |

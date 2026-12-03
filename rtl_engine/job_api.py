@@ -9,11 +9,13 @@ from threading import Event
 from urllib.parse import parse_qs, urlsplit
 
 from .experiment_store import ExperimentStore
+from .eda_runner import PROJECT
 from .job_queue import JobQueue, QueueFull
 from .job_service import JobEngine, load_job_profiles, read_artifact
 
 JOB_ID = re.compile(r"[0-9a-f]{32}")
 MAX_BODY = 8192
+ASSET = re.compile(r"/workbench/src/[a-z][a-z0-9-]*\.(js|css)")
 
 
 class RequestError(RuntimeError):
@@ -30,23 +32,30 @@ class JobHandler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
 
-    def send_payload(self, status, payload, media_type="application/json; charset=utf-8"):
+    def send_payload(self, status, payload, media_type="application/json; charset=utf-8", *, static=False):
         self.send_response(status)
         self.send_header("Content-Type", media_type)
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if static:
+            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; "
+                             "connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         self.wfile.write(payload)
 
     def send_json(self, status, value):
         self.send_payload(status, json.dumps(value, ensure_ascii=False).encode())
 
-    def authenticate(self):
+    def check_origin(self):
         host = f"127.0.0.1:{self.server.server_port}"
         if (self.headers.get_all("Host") != [host]
                 or self.headers.get("Origin") not in (None, f"http://{host}")):
             raise RequestError(403, "LOOPBACK_ORIGIN_REQUIRED")
+
+    def authenticate(self):
+        self.check_origin()
         auth = self.headers.get_all("Authorization", [])
         expected = f"Bearer {self.server.token}".encode()
         if len(auth) != 1 or not secrets.compare_digest(auth[0].encode("latin-1"), expected):
@@ -88,6 +97,13 @@ class JobHandler(BaseHTTPRequestHandler):
         self.send_payload(200, content, "application/json" if artifact_id is None else "text/plain; charset=utf-8")
 
     def route(self):
+        if self.command == "GET" and getattr(self.server, "workbench", False):
+            if self.path == "/workbench/":
+                return self.asset("index.html", "text/html")
+            match = ASSET.fullmatch(self.path)
+            if match:
+                return self.asset(self.path.removeprefix("/workbench/"),
+                                  "text/javascript" if match[1] == "js" else "text/css")
         self.authenticate()
         url = urlsplit(self.path)
         if url.scheme or url.netloc or url.fragment or (url.query and (url.path, self.command) != ("/v1/jobs", "GET")):
@@ -122,6 +138,14 @@ class JobHandler(BaseHTTPRequestHandler):
                 return self.download(job, rest[1])
         raise RequestError(404, "ROUTE_NOT_FOUND")
 
+    def asset(self, relative, media_type):
+        self.check_origin()
+        root = (PROJECT / "frontend").resolve()
+        path = (root / relative).resolve()
+        if not path.is_relative_to(root) or not path.is_file():
+            raise RequestError(404, "ASSET_NOT_FOUND")
+        self.send_payload(200, path.read_bytes(), media_type + "; charset=utf-8", static=True)
+
     def dispatch(self):
         try:
             self.route()
@@ -139,15 +163,16 @@ class JobHandler(BaseHTTPRequestHandler):
     do_GET = do_POST = dispatch
 
 
-def create_server(port, token, engine, queue):
+def create_server(port, token, engine, queue, *, workbench=False):
     if not isinstance(token, str) or not re.fullmatch(r"[!-~]{32,256}", token):
         raise ValueError("RTL_ENGINE_API_TOKEN needs 32–256 printable non-space ASCII characters")
     server = ThreadingHTTPServer(("127.0.0.1", port), JobHandler)
     server.token, server.engine, server.queue = token, engine, queue
+    server.workbench = workbench
     return server
 
 
-def serve(profiles_path, state_root, db, port):
+def serve(profiles_path, state_root, db, port, *, workbench=False):
     if not 1 <= port <= 65535:
         raise ValueError("API port must be in [1, 65535]")
     token = os.environ.get("RTL_ENGINE_API_TOKEN")
@@ -158,12 +183,14 @@ def serve(profiles_path, state_root, db, port):
     def stop(_number, _frame):
         stopped.set()
 
-    with create_server(port, token, engine, None) as server:
+    with create_server(port, token, engine, None, workbench=workbench) as server:
         previous = {sig: signal.signal(sig, stop) for sig in (signal.SIGINT, signal.SIGTERM)}
         try:
             server.queue = JobQueue(state_root, engine.execute)
             server.timeout = 0.25
             print(f"EDA API listening on http://127.0.0.1:{server.server_port}", flush=True)
+            if workbench:
+                print(f"Workbench at http://127.0.0.1:{server.server_port}/workbench/", flush=True)
             while not stopped.is_set():
                 server.handle_request()
         finally:
