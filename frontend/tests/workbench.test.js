@@ -90,6 +90,24 @@ test("model activity binds replay to the recorded prior trial and its snapshot",
   assert.equal(modelEvents(report)[0].replay, false);
 });
 
+test("transformation origins and abstention remain explicit", () => {
+  const make = (candidate_origin, model_call = {}) => ({
+    attempts: [{ name: "candidate_0001", candidate_origin, model_call }],
+  });
+  assert.equal(candidateOrigin(make("deterministic"), "candidate_0001"), "Deterministic transformation candidate");
+  assert.equal(candidateOrigin(make("deterministic", { decision: "ABSTAIN" }), "candidate_0001"),
+    "Deterministic transformation attempt");
+  assert.equal(candidateOrigin(make("guided_ai", { decision: "PROPOSE" }), "candidate_0001"),
+    "Transformation-guided AI candidate");
+  assert.equal(candidateOrigin(make("guided_ai", { decision: "ABSTAIN" }), "candidate_0001"),
+    "Transformation-guided AI attempt");
+  assert.equal(candidateOrigin(make("typed_ai", { decision: "PROPOSE" }), "candidate_0001"),
+    "Model-selected operation candidate");
+  assert.equal(candidateOrigin(make("typed_ai", { decision: "ABSTAIN" }), "candidate_0001"),
+    "Model operation selection attempt");
+  assert.equal(candidateOrigin(make("repaired"), "candidate_0001"), "Repaired candidate");
+});
+
 test("configured role matches only the recorded model and deployment in the selected run", () => {
   const provider = { model: "qwen", provider: "llama_cpp", location: "LOCAL", deployment_sha256: DIGEST };
   const call = { role: "review", provider, status: "COMPLETED", verdict: "NO_CONCERNS" };

@@ -23,8 +23,10 @@ function rolesTable(routing, events, connections) {
   return table(["Role", "Model / Provider", "Environment / Deployment", ...(connections ? ["Connection"] : []),
     "Recorded call in this run"], Object.entries(routing.roles).map(([role, provider]) => {
     const event = matchingCall(events, role, provider);
+    const identity = provider.model ?? (provider.provider === "deterministic_regions" ?
+      "Deterministic transformations" : "Existing RTL file");
     return [displayRole(role),
-      lines(h("strong", null, provider.model ?? "Existing RTL file"), provider.provider),
+      lines(h("strong", null, identity), provider.provider),
       lines(provider.location, digest(provider.deployment_sha256)),
       ...(connections ? [provider.connection] : []),
       event ? badge(event.call.status) : "—"];
@@ -36,7 +38,8 @@ export function profileRouting(profile) {
   if (!routing) return null;
   return pairs([
     ["Execution mode", routing.mode],
-    ["Generator", routing.roles.generate?.model ?? "Existing RTL file"],
+    ["Generator", routing.roles.generate?.model ??
+      (routing.roles.generate?.provider === "deterministic_regions" ? "Deterministic transformations" : "Existing RTL file")],
     ["Repairer", routing.roles.repair?.model ?? "—"],
     ["Reviewer", routing.roles.review?.model ?? "—"],
     (routing.roles.generate?.proposal_format || routing.roles.repair?.proposal_format) &&
@@ -72,7 +75,7 @@ export function modelManager(ctx) {
 
 function callResult(call) {
   return lines(badge(call.status),
-    call.provider_error, call.role === "review" && call.verdict && `${call.verdict} · advisory`,
+    call.selected_operation, call.provider_error, call.role === "review" && call.verdict && `${call.verdict} · advisory`,
     call.role === "review" && call.findings?.join(" · "));
 }
 

@@ -55,6 +55,7 @@ function launchForm(ctx) {
       ["Parameters", Object.entries(profile.parameters || {}).map(([name, value]) => `${name}=${value}`).join(" · ") || "—"]]),
     ctx.operation === "optimize" && pairs([
       ["Candidate source", ({ files: "Existing RTL file", model_routes: "Live model",
+        deterministic: "Deterministic region transformations",
         replay_control: "Existing RTL control + live repair model" })[meta?.candidate_source]],
       ["Search strategy", strategyText[meta?.strategy]],
       ["Selection policy", strategyText[policy?.name]],
@@ -99,7 +100,10 @@ function candidates(ctx) {
   ctx.result.attempts?.length > 0 && panel("Candidate attempts",
     table(["Attempt", "Outcome", "Origin", "Detail"], ctx.result.attempts.map(attempt => [
       attempt.name, badge(attempt.status), candidateOrigin(ctx.result, attempt.name),
-      attempt.label ?? attempt.provider_error ?? attempt.duplicate_of,
+      attempt.region_edit ? h("div", { class: "job-label" },
+        jump("editor", ctx, attempt.region_edit.region_id, "button", attempt.name),
+        attempt.transformation_family, attempt.structural_kind) :
+        attempt.abstain_reason ?? attempt.provider_error ?? attempt.label ?? attempt.duplicate_of,
     ]))));
 }
 
@@ -241,7 +245,57 @@ function structure(ctx, analysis = false) {
   return panel(analysis ? "Deterministic analysis plan" : "Observed module hierarchy",
     available && artifactButton(ctx, id, analysis ? "Load analysis plan" : "Load hardware knowledge"),
     ctx.job?.operation === "inspect" && ctx.result && pairs([["Proof", badge(ctx.result.proof)],
-      ["Measurement", badge(ctx.result.measurement)]]), content);
+      ["Measurement", badge(ctx.result.measurement)]]), content,
+    ctx.job?.outcome?.artifacts?.["reference.regions"] && jump("editor", ctx, "Explore expression regions", "button"));
+}
+
+function regionEditor(ctx) {
+  const attempt = ctx.result?.attempts?.find(row => row.name === (ctx.route.trial ?? ctx.trial?.name));
+  const trial = ctx.result?.trials?.find(row => row.name === attempt?.name);
+  const edit = attempt?.region_edit;
+  const label = attempt?.feedback_context?.prior_candidate ?? "reference";
+  const catalogId = label + ".regions";
+  const available = ctx.job?.outcome?.artifacts?.[catalogId];
+  let content = note("Select a completed region-based job to inspect its recorded source regions.");
+  if (available) content = artifactButton(ctx, catalogId, "Load expression regions");
+  if (available && ctx.asset?.id === catalogId && typeof ctx.asset.text === "string") {
+    try {
+      const catalog = JSON.parse(ctx.asset.text);
+      if (catalog.kind !== "rtl_expression_regions" || catalog.schema_version !== 1 ||
+          !Array.isArray(catalog.regions)) throw new Error("Invalid region catalog");
+      const detail = h("div", { class: "stack" });
+      function inspect(id) {
+        const region = catalog.regions.find(item => item.region_id === id);
+        if (!region) return;
+        detail.replaceChildren(pairs([["Region ID", id], ["Module", region.module], ["Instance", region.instance],
+          ["Source file", region.file], ["Source start", region.source.start.join(":")],
+          ["Scope", region.edit_scope], ["Operators", region.operators.join(", ") || "—"]]),
+        code(region.original), table(["Site", "Result width", "Signed", "Inputs", "Outputs"],
+          region.sites.map((site, index) => [index + 1, site.type.width, String(site.type.signed),
+            site.reads.map(signal => signal.name).join(", "), site.writes.map(signal => signal.name).join(", ")])));
+      }
+      const selected = catalog.regions.find(region => region.region_id === edit?.region_id) ?? catalog.regions[0];
+      if (selected) inspect(selected.region_id);
+      content = h("div", { class: "stack" }, pairs([["Snapshot SHA-256", catalog.snapshot_sha256],
+        ["Catalog regions", catalog.regions.length]]),
+      selected && h("label", null, "Region", h("select", { "aria-label": "Region",
+        onchange: event => inspect(event.target.value) }, catalog.regions.map(region => h("option", {
+          value: region.region_id, selected: region === selected,
+        }, `${region.region_id} · ${region.source.start[0]}:${region.source.start[1]} · ${region.kind}`)))), detail);
+    } catch {
+      content = note("The region catalog could not be read.", "error");
+    }
+  }
+  return h("div", { class: "stack" }, panel("Recorded expression regions", content),
+    edit && panel("Recorded candidate edit",
+      pairs([["Region ID", edit.region_id], ["Origin", candidateOrigin(ctx.result, attempt.name) ?? "Expression proposal"],
+        ["Transformation family", attempt.transformation_family ?? "—"],
+        ["Expression diversity", attempt.structural_kind ?? attempt.surface_kind ?? "—"],
+        ["Candidate outcome", badge(attempt.status)], ...(attempt.duplicate_of ? [["Duplicate of", attempt.duplicate_of]] : []),
+        ["Application", badge(edit.application)], ["Scope validation", badge(attempt.scope_validation ?? "NOT_RUN")],
+        ["Expression type check", badge(trial?.region_validation?.status ?? "NOT_RUN")],
+        ["RTL EQY", badge(trial?.equivalence?.status ?? "NOT_RUN")]]),
+    table(["Reference expression", "Proposed replacement"], [[code(edit.original), code(edit.replacement)]])));
 }
 
 function demo(ctx) {
@@ -251,6 +305,11 @@ function demo(ctx) {
     ["cv32e40p_ec03_independent", "Independent Proposals"],
     ["cv32e40p_ec03_evidence", "Refine from Evidence"],
     ["cv32e40p_ec03_replay_control", "Replay negative control"],
+    ["cv32e40p_ec04_region", "Structure-aware expression regions"],
+    ["cv32e40p_ec05_free", "Free-form region candidate"],
+    ["cv32e40p_ec05_unique", "Unique proposal or abstain"],
+    ["cv32e40p_ec05_guided", "Transformation-guided AI"],
+    ["cv32e40p_ec05_deterministic", "Deterministic transformations"],
   ].filter(([name]) => ctx.profiles.some(profile => profile.name === name && profile.operations.includes("optimize")));
   function configure(name) {
     ctx.actions.profile(name);
@@ -303,6 +362,7 @@ export function workspace(ctx) {
     hardware: () => structure(ctx),
     analysis: () => structure(ctx, true),
     candidates: () => candidates(ctx),
+    editor: () => regionEditor(ctx),
     formal: () => formal(ctx),
     metrics: () => metrics(ctx),
     diff: () => diff(ctx),

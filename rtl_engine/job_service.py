@@ -218,6 +218,9 @@ def _outcome(report, root):
     for binding in ("hardware_knowledge", "analysis_plan"):
         if binding in report:
             add(binding, report[binding]["path"], report[binding]["sha256"])
+    for label, binding in report.get("region_catalogs", {}).items():
+        if NAME.fullmatch(label):
+            add(f"{label}.regions", binding["path"], binding["sha256"])
     add("elaboration", report.get("elaboration", {}).get("log"))
     trials = report.get("trials", [])
     reference = next((trial for trial in trials if trial["name"] == "reference"), None)
@@ -253,6 +256,8 @@ class JobEngine:
                                   "runtime_seconds": p.limits.runtime_seconds,
                                   "candidate_seconds": p.limits.candidate_seconds,
                                   "candidate_source": ("replay_control" if p.replay_control else
+                                                       "deterministic" if p.routing and
+                                                       p.routing["roles"]["generate"]["provider"] == "deterministic_regions" else
                                                        "model_routes" if p.routing else "files"),
                                   "replay_control": p.replay_control, "model_routing": p.routing,
                                   "strategy": p.strategy}

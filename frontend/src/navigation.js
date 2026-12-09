@@ -19,7 +19,7 @@ export const groups = [
     ["models", "AI Model Manager", "◎", "readonly"],
     ["environment", "Environment", "⚙", "readonly"],
     ["workflow", "Multi-Model Workflow", "⋈", "readonly"],
-    ["editor", "RTL Editor", "</>", "planned", "Source editing requires separately managed candidate copies."],
+    ["editor", "RTL Editor", "</>", "readonly"],
     ["import", "Project Import Wizard", "⇧", "planned", "The current service exposes operator-defined project profiles."],
     ["preview", "Optimization Preview", "⌖", "planned", "Opportunity prediction awaits a validated method."],
     ["algorithms", "Algorithm Registry", "⊕", "planned", "The original research algorithm is not selected."],

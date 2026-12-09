@@ -13,7 +13,8 @@ from typing import Protocol
 from uuid import uuid4
 
 from .candidate_providers import (
-    CandidateRequest, CandidateReview, CandidateSeed, Counterexample, Feedback, Location, Proposal, ProviderError,
+    REGION_FORMATS, Abstention, CandidateRequest, CandidateReview, CandidateSeed, Counterexample,
+    Feedback, Location, Proposal, ProviderError,
 )
 from .candidate_scope import module_text
 from .configuration import relative_path
@@ -25,6 +26,8 @@ from .hierarchy import map_source_changes
 from .lint_policy import lint_accepted
 from .measurement_policy import attach
 from .model_routes import ModelRoutes
+from .region_transformations import DETERMINISTIC_REGIONS, DIVERSITY_FORMATS, GUIDED_REGIONS, TYPED_REGIONS
+from .rtl_regions import apply_region_edit, candidate_region, capture_regions, surface_kind, verify_region_type
 from .source_snapshot import create_snapshot
 from .technology_measurement import delta
 
@@ -35,6 +38,10 @@ ERROR_CODES = {
     "LOCAL_ENDPOINT_UNAVAILABLE", "LOCAL_ONLY_UNCONFIRMED", "WORKER_EXITED", "TIMEOUT",
     "REMOTE_ENDPOINT_UNAVAILABLE", "PROVIDER_AUTH", "PROVIDER_CREDENTIAL_MISSING",
     "INVALID_EDITS", "EDIT_ANCHOR_NOT_FOUND", "EDIT_ANCHOR_AMBIGUOUS", "EDIT_OVERLAP",
+    "REGION_NOT_OFFERED", "REGION_SNAPSHOT_MISMATCH", "REGION_SOURCE_MISMATCH",
+    "REGION_EXPRESSION_OUT_OF_SCOPE", "INVALID_REGION_EDIT", "REGION_CATALOG_UNAVAILABLE",
+    "REGION_SCHEDULE_EXHAUSTED", "REGION_SCHEDULE_INELIGIBLE", "REGION_SCHEDULE_REQUIRES_INDEPENDENT_ATTEMPT",
+    "TRIVIA_ONLY", "UNSUPPORTED_TRANSFORMATION", "INVALID_EXPRESSION",
 }
 
 
@@ -182,12 +189,16 @@ def _prove(runner, reference, snapshot, baseline, trial):
                          reason="A complete original RTL mismatch could not be replayed")
 
 
-def _evaluate(runner, reference, snapshot, baseline, trial):
+def _evaluate(runner, reference, snapshot, baseline, trial, *, check_region=None):
     _prepare(runner, snapshot, trial)
     if trial["analysis"]["status"] != "PASS":
         return next((trial[key]["status"] for key in ("lint", "analysis")
                      if trial[key]["status"] in ("TIMEOUT", "UNKNOWN")), "ERROR")
     if baseline is not trial:
+        if check_region is not None:
+            status = check_region()
+            if status != "PASS":
+                return status
         _prove(runner, reference, snapshot, baseline, trial)
         if trial["equivalence"]["status"] != "PASS":
             return trial["equivalence"]["status"]
@@ -201,6 +212,34 @@ def _evaluate(runner, reference, snapshot, baseline, trial):
     if measured["status"] != "PASS":
         return measured["status"]
     return "PASS" if measurement_proven(measured) else "ERROR"
+
+
+def _candidate_origin(provider, role):
+    if provider.identity.provider == "files":
+        return "file"
+    if getattr(provider, "proposal_format", None) == DETERMINISTIC_REGIONS:
+        return "deterministic"
+    if role == "repair" and provider.identity.model:
+        return "repaired"
+    if getattr(provider, "proposal_format", None) == TYPED_REGIONS:
+        return "typed_ai"
+    if getattr(provider, "proposal_format", None) == GUIDED_REGIONS:
+        return "guided_ai"
+    return "free_ai" if provider.identity.model else None
+
+
+def _check_region_diversity(previous, replacement, shape_seen, strict):
+    old = previous.get("structural_sites", [])
+    new = replacement.get("structural_sites", [])
+    if not old or not new or any(shape is None for shape in old + new):
+        return "UNSUPPORTED_TRANSFORMATION", None
+    if old == new:
+        return "STRUCTURALLY_SAME", None
+    identity = fingerprint([previous["region_id"], new])
+    if strict and identity in shape_seen:
+        return "DUPLICATE_STRUCTURE", identity
+    shape_seen.add(identity)
+    return "STRUCTURALLY_DIFFERENT", identity
 
 
 def measurement_proven(measured):
@@ -310,6 +349,17 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
     runner = EDARunner(config, directory, env=environment)
     baseline = None
     seen = {}
+    shape_seen = set()
+    catalogs = {}
+
+    def catalog(snapshot, label):
+        if snapshot.digest not in catalogs:
+            record = capture_regions(runner, snapshot, target, knowledge, sealed, label, structural=True)
+            catalogs[snapshot.digest] = record
+            report.setdefault("region_catalogs", {})[label] = write_record(
+                directory, f"regions/{label}/catalog.json", record, sealed)
+        return catalogs[snapshot.digest]
+
     try:
         with execution_budget(run_budget):
             run_budget.check()
@@ -332,7 +382,9 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
             }
             baseline = _trial("reference", reference, [])
             report["trials"].append(baseline)
+            reference_eda_started = time.monotonic()
             baseline["status"] = _evaluate(runner, reference, reference, baseline, baseline)
+            report["reference_eda_seconds"] = round(time.monotonic() - reference_eda_started, 6)
             if baseline["status"] == "TIMEOUT":
                 raise ExecutionStopped("TIMEOUT")
             if baseline["status"] != "PASS":
@@ -368,6 +420,9 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
             frozen_root = directory / reference.prefix
             frozen_sources = replace(reference.sources, root=frozen_root, members=tuple(
                 replace(member, path=frozen_root / member.relative_path) for member in reference.sources.members))
+            region_roles = (provider, model_routes.repair if model_routes else None)
+            if any(getattr(role, "proposal_format", None) in REGION_FORMATS for role in region_roles):
+                catalog(reference, "reference")
             _write_report(path, report)
         feedback = []
         last_evidence_trial = None
@@ -398,16 +453,17 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
                 break
             budget = ExecutionBudget(min(run_budget.deadline, start + limits.candidate_seconds), cancel)
             name = f"candidate_{number:04d}"
-            attempt = {"number": number, "name": name, "status": "RUNNING"}
+            attempt = {"number": number, "name": name, "status": "RUNNING",
+                       "started_utc": datetime.now(timezone.utc).isoformat()}
             active_provider = provider
+            role = "generate"
             if routing is not None:
                 role = "repair" if seed and seed.counterexample and request.seed == seed else "generate"
                 if role == "repair" and model_routes.repair is not None:
                     active_provider = model_routes.repair
                 attempt["model_call"] = {"role": role, "provider": routing["roles"][role], "status": "RUNNING"}
-                request_evidence = getattr(active_provider, "request_evidence", None)
-                if callable(request_evidence):
-                    attempt["model_call"]["request_evidence"] = request_evidence(request)
+            if origin := _candidate_origin(active_provider, role):
+                attempt["candidate_origin"] = origin
             if request.seed:
                 attempt["feedback_context"] = {
                     "purpose": request.seed.purpose, "prior_candidate": request.seed.attempt,
@@ -424,10 +480,20 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
                     call_start = time.monotonic()
                     try:
                         budget.check()
+                        if getattr(active_provider, "proposal_format", None) in REGION_FORMATS:
+                            base_name = request.seed.attempt if request.seed else "reference"
+                            base_snapshot = snapshots[base_name]
+                            if not base_snapshot.unchanged(directory):
+                                raise ProviderError("REGION_SNAPSHOT_MISMATCH")
+                            request = replace(request, region_catalog=catalog(base_snapshot, base_name))
+                        request_evidence = getattr(active_provider, "request_evidence", None)
+                        if call is not None and callable(request_evidence):
+                            call["request_evidence"] = request_evidence(request)
                         proposal = active_provider.propose(request, budget)
                         budget.check()
                         if call is not None:
-                            call["status"] = "PROPOSED" if proposal is not None else "EXHAUSTED"
+                            call["status"] = ("ABSTAIN" if isinstance(proposal, Abstention)
+                                              else "PROPOSED" if proposal is not None else "EXHAUSTED")
                     except ExecutionStopped as error:
                         if call is not None:
                             call["status"] = error.status
@@ -435,9 +501,12 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
                     except Exception as error:
                         code = _provider_code(error)
                         attempt.update(stage="provider", provider_error=code)
-                        attempt["status"] = "TIMEOUT" if code == "TIMEOUT" else "PROVIDER_ERROR"
+                        attempt["status"] = (code if code in {"TIMEOUT", "TRIVIA_ONLY", "UNSUPPORTED_TRANSFORMATION",
+                                                               "INVALID_EXPRESSION"} else "PROVIDER_ERROR")
                         if call is not None:
                             call.update(status=attempt["status"], provider_error=code)
+                            if isinstance(error, ProviderError) and error.response:
+                                call.update(error.response)
                         continue
                     finally:
                         if call is not None:
@@ -446,14 +515,41 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
                     if proposal is None:
                         report["stop_reason"] = "PROVIDER_EXHAUSTED"
                         exhausted = True
+                    elif isinstance(proposal, Abstention):
+                        attempt.update(status="ABSTAIN", abstain_reason=proposal.reason)
+                        if call is not None:
+                            call.update(decision="ABSTAIN", structured_valid=True,
+                                        token_usage={"input": proposal.input_tokens, "output": proposal.output_tokens})
                     else:
                         attempt["stage"] = "candidate_validation"
                         if call is not None and isinstance(proposal, Proposal):
+                            call["structured_valid"] = True
+                            call["decision"] = "PROPOSE"
+                            if getattr(active_provider, "proposal_format", None):
+                                call["edit_applied"] = True
                             call["token_usage"] = {
                                 key: value if type(value) is int and value >= 0 else None
                                 for key, value in (("input", proposal.input_tokens), ("output", proposal.output_tokens))
                             }
+                        if isinstance(proposal, Proposal) and proposal.region_edit:
+                            receipt = proposal.region_edit
+                            if not request.region_catalog or not base_snapshot.unchanged(directory):
+                                raise ValueError("Region snapshot changed before application")
+                            base_rtl = request.seed.rtl if request.seed else request.reference_rtl
+                            original, receipt_check = apply_region_edit(
+                                base_rtl, request.region_catalog, base_snapshot.digest,
+                                request.region_catalog["regions"],
+                                [{"region_id": receipt["region_id"], "replacement": receipt["replacement"]}])
+                            if original != proposal.rtl or receipt != receipt_check:
+                                raise ValueError("Region application differs from the bound source edit")
+                            attempt["region_edit"] = receipt
+                            attempt["surface_kind"] = surface_kind(receipt["original"], receipt["replacement"])
+                            if proposal.transformation_family:
+                                attempt["transformation_family"] = proposal.transformation_family
+                                if call is not None and getattr(active_provider, "proposal_format", None) == TYPED_REGIONS:
+                                    call["selected_operation"] = proposal.transformation_family
                         _validate_proposal(proposal, target, config.top)
+                        attempt["scope_validation"] = "PASS"
                         data = proposal.rtl.encode("utf-8")
                         digest = hashlib.sha256(data).hexdigest()
                         attempt.update(label=proposal.label, target_sha256=digest,
@@ -480,7 +576,35 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
                         }
                         report["trials"].append(trial)
                         attempt["stage"] = "evaluation"
-                        attempt["status"] = _evaluate(runner, reference, snapshot, baseline, trial)
+                        eda_started = time.monotonic()
+                        try:
+                            if proposal.region_edit:
+                                def check_region():
+                                    record = catalog(snapshot, name)
+                                    valid = verify_region_type(proposal.region_edit, record)
+                                    trial["region_validation"] = {"status": "PASS" if valid else "FAIL",
+                                                                  "scope": "elaborated expression width and signedness"}
+                                    if not valid:
+                                        return "REGION_TYPE_MISMATCH"
+                                    previous = next(item for item in request.region_catalog["regions"]
+                                                    if item["region_id"] == proposal.region_edit["region_id"])
+                                    strict = active_provider.proposal_format in DIVERSITY_FORMATS
+                                    delta_kind, structure = _check_region_diversity(
+                                        previous, candidate_region(proposal.region_edit, record), shape_seen, strict)
+                                    attempt["structural_kind"] = delta_kind
+                                    if structure:
+                                        attempt["structural_sha256"] = structure
+                                    return "PASS" if not strict or delta_kind == "STRUCTURALLY_DIFFERENT" else delta_kind
+                                attempt["status"] = _evaluate(runner, reference, snapshot, baseline, trial,
+                                                              check_region=check_region)
+                            else:
+                                attempt["status"] = _evaluate(runner, reference, snapshot, baseline, trial)
+                        finally:
+                            attempt["eda_seconds"] = round(time.monotonic() - eda_started, 6)
+                        if proposal.region_edit and trial.get("lint", {}).get("status") == "ERROR":
+                            lint_log = trial["lint"].get("log")
+                            if lint_log and re.search(r"syntax error", Path(lint_log).read_text(), re.I):
+                                attempt["expression_diagnostic"] = "INVALID_EXPRESSION"
                         recipe = trial["verification_binding"].get("eqy_recipe")
                         if recipe:
                             sealed[recipe["path"]] = recipe["sha256"]
@@ -506,14 +630,15 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
                 if error.status == "CANCELLED":
                     raise
             except ValueError as error:
-                if attempt["stage"] != "candidate_validation":
+                if attempt.get("stage") != "candidate_validation":
                     attempt["status"] = "ERROR"
                     attempt["reason"] = str(error)
                 else:
-                    attempt.update(status="INVALID_CANDIDATE", reason=str(error))
+                    attempt.update(status="INVALID_CANDIDATE", scope_validation="FAIL", reason=str(error))
             except Exception:
                 attempt.update(status="ERROR", reason="Candidate evaluation could not complete")
             finally:
+                attempt["completed_utc"] = datetime.now(timezone.utc).isoformat()
                 if exhausted:
                     if routing is None:
                         report["attempts"].pop()

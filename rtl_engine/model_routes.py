@@ -5,7 +5,9 @@ import json
 import math
 from pathlib import Path
 
-from .candidate_providers import EDIT_TOKEN_LIMIT, ChatProvider, Location, OllamaProvider
+from .candidate_providers import EDIT_TOKEN_LIMIT, ChatProvider, DeterministicRegionProvider, Location, OllamaProvider
+from .experiment_manager import fingerprint
+from .rtl_regions import RegionSchedule
 
 
 def describe_provider(provider):
@@ -16,6 +18,10 @@ def describe_provider(provider):
         identity["deployment_sha256"] = hashlib.sha256(deployment.encode()).hexdigest()
     if getattr(provider, "proposal_format", None):
         identity["proposal_format"] = provider.proposal_format
+    if getattr(provider, "region_schedule", None) is not None:
+        identity["region_schedule_sha256"] = fingerprint(asdict(provider.region_schedule))
+    if provider.identity.model and (getattr(provider, "proposal_format", None)
+                                    or getattr(provider, "matched_generation", False)):
         identity["completion_token_limit"] = EDIT_TOKEN_LIMIT
     return identity
 
@@ -48,19 +54,25 @@ class ModelRoutes:
 
 
 def _provider(entry):
+    if isinstance(entry, dict) and entry.get("adapter") == "deterministic_regions":
+        if set(entry) - {"adapter", "region_schedule"}:
+            raise ValueError("Invalid deterministic role fields")
+        return DeterministicRegionProvider(region_schedule=_region_schedule(entry))
     if not isinstance(entry, dict) or not isinstance(entry.get("model"), str):
         raise ValueError("Each role needs a provider object and model ID")
     adapter = entry.get("adapter")
     if adapter in ("ollama", "llama_cpp"):
         fields = {"adapter", "model", "port"}
         if adapter == "llama_cpp":
-            fields.add("proposal_format")
+            fields.update(("proposal_format", "matched_generation", "region_schedule"))
         if set(entry) - fields:
             raise ValueError("Invalid local role fields")
         if adapter == "ollama":
             return OllamaProvider(entry["model"], port=entry.get("port", 11434))
         return ChatProvider(entry["model"], Location.LOCAL, port=entry.get("port", 8080),
-                            proposal_format=entry.get("proposal_format"))
+                            proposal_format=entry.get("proposal_format"),
+                            matched_generation=entry.get("matched_generation", False),
+                            region_schedule=_region_schedule(entry))
     if adapter not in ("server", "cloud") or set(entry) - {"adapter", "model", "endpoint", "key_env"}:
         raise ValueError("Invalid remote role fields or adapter")
     if not isinstance(entry.get("endpoint"), str) or ("key_env" in entry and not isinstance(entry["key_env"], str)):
@@ -68,6 +80,10 @@ def _provider(entry):
     location = Location.SERVER if adapter == "server" else Location.CLOUD
     return ChatProvider(entry["model"], location, endpoint=entry["endpoint"],
                         key_env=entry.get("key_env", "RTL_MODEL_API_KEY" if adapter == "cloud" else None))
+
+
+def _region_schedule(entry):
+    return RegionSchedule.from_manifest(entry["region_schedule"]) if "region_schedule" in entry else None
 
 
 def load_model_routes(path):
@@ -92,4 +108,7 @@ def load_model_routes(path):
     routes = ModelRoutes(_provider(config["repair"]) if "repair" in config else None,
                          _provider(config["review"]) if "review" in config else None,
                          config.get("review_seconds", 25))
+    if (isinstance(routes.repair, DeterministicRegionProvider)
+            or any(getattr(role, "region_schedule", None) is not None for role in (routes.repair, routes.reviewer))):
+        raise ValueError("Deterministic transformations and region schedules are generator baselines")
     return generator, routes

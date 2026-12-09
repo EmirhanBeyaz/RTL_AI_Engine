@@ -12,6 +12,7 @@ from .experiment_store import ExperimentStore
 from .eda_runner import PROJECT
 from .job_queue import JobQueue, QueueFull
 from .job_service import JobEngine, load_job_profiles, read_artifact
+from .timing_paths import validate_report
 
 JOB_ID = re.compile(r"[0-9a-f]{32}")
 MAX_BODY = 8192
@@ -109,6 +110,11 @@ class JobHandler(BaseHTTPRequestHandler):
         if url.scheme or url.netloc or url.fragment or (url.query and (url.path, self.command) != ("/v1/jobs", "GET")):
             raise RequestError(400, "INVALID_REQUEST_TARGET")
         queue = self.server.queue
+        if url.path == "/v1/timing-analysis" and self.command == "GET":
+            report = getattr(self.server, "timing_report", None)
+            if report is None:
+                raise RequestError(404, "TIMING_ANALYSIS_UNAVAILABLE")
+            return self.send_payload(200, report)
         if url.path == "/v1/profiles" and self.command == "GET":
             return self.send_json(200, {"profiles": self.server.engine.catalog()})
         if url.path == "/v1/jobs":
@@ -172,7 +178,7 @@ def create_server(port, token, engine, queue, *, workbench=False):
     return server
 
 
-def serve(profiles_path, state_root, db, port, *, workbench=False):
+def serve(profiles_path, state_root, db, port, *, workbench=False, timing_report=None):
     if not 1 <= port <= 65535:
         raise ValueError("API port must be in [1, 65535]")
     token = os.environ.get("RTL_ENGINE_API_TOKEN")
@@ -184,6 +190,13 @@ def serve(profiles_path, state_root, db, port, *, workbench=False):
         stopped.set()
 
     with create_server(port, token, engine, None, workbench=workbench) as server:
+        if timing_report is not None:
+            with timing_report.open("rb") as stream:
+                report = stream.read(8 * 1024 * 1024 + 1)
+            if len(report) > 8 * 1024 * 1024:
+                raise ValueError("The timing report exceeds the API response limit")
+            validate_report(json.loads(report))
+            server.timing_report = report
         previous = {sig: signal.signal(sig, stop) for sig in (signal.SIGINT, signal.SIGTERM)}
         try:
             server.queue = JobQueue(state_root, engine.execute)

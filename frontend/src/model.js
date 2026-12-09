@@ -67,6 +67,22 @@ export function candidateOrigin(result, trialName) {
   if (trialName === "reference") return "Reference";
   const attempt = result?.attempts?.find(item => item.name === trialName);
   const provider = attempt?.model_call?.provider ?? result?.provider;
+  if (attempt?.candidate_origin === "deterministic") {
+    return attempt.model_call?.decision === "ABSTAIN" ? "Deterministic transformation attempt" :
+      "Deterministic transformation candidate";
+  }
+  if (attempt?.candidate_origin === "guided_ai") {
+    return attempt.model_call?.decision === "ABSTAIN" ? "Transformation-guided AI attempt" :
+      "Transformation-guided AI candidate";
+  }
+  if (attempt?.candidate_origin === "typed_ai") {
+    return attempt.model_call?.decision === "ABSTAIN" ? "Model operation selection attempt" :
+      "Model-selected operation candidate";
+  }
+  if (attempt?.candidate_origin === "repaired") return "Repaired candidate";
+  if (attempt?.candidate_origin === "free_ai" && provider?.proposal_format?.startsWith("region_")) {
+    return attempt.model_call?.decision === "ABSTAIN" ? "Free-form AI attempt" : "Free-form AI candidate";
+  }
   if (provider?.provider === "files") {
     return attempt?.model_call && attempt.model_call.status !== "PROPOSED" ? "File provider" : "Existing RTL file";
   }

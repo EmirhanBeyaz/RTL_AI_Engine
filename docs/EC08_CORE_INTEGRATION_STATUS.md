@@ -1,0 +1,26 @@
+# CV32E40P tam çekirdeğe doğrulanmış optimizasyon entegrasyonu
+
+8 Aralık 2026. İlk hedef, sabit upstream CV32E40P v1.8.3 üzerinde tek bir kanıtlı blok adayını gerçek çekirdek örneğine bağlamak ve tam çekirdek kabul yükümlülüklerini kapatmaktır. EC-08'deki ölçümler iki bağımsız kombinasyonel blok kapsamındadır. `CG-C/M2/M5` durumu `PARTIAL`.
+
+| Kapı | Mevcut kanıt | Tam çekirdek için gereken |
+|---|---|---|
+| Aday ve kaynak bağı | CV32E40P kaynak kilidi 341 dosyayı kapsıyor. Önceki decoder pilotu tek dosya değişimini, parent port bağlantılarını, kaynak SHA bağını ve iki çekirdek snapshot'ının lint/elaborasyon/generic sentezini gösterdi. | Seçilen EC-08 adayını yeni snapshot'a bağla. Sabit parametre, define, include, referans, kaynak konumu ve port/instance deltalarını denetle. |
+| Yapılandırma | EC-08 compressed decoder devresi FPU=1, ZFINX=0. Mevcut çekirdek fizibilite profili FPU=0, COREV_PULP=0, COREV_CLUSTER=0 ve ZFINX=0. Popcount arayüzü parametresiz. | İlk entegrasyon için mevcut FPU=0 çekirdek profilini kullan. Decoder adayını aynı port ve parametrelerle yeniden doğrula. Popcount adayında ALU örneği, bağlantılar ve `ALU_CNT` yolu için bağlam kanıtı üret. |
+| Çekirdek eşdeğerliği | Dört fazlı top miter 13 fiziksel çıkış/113 bit ve dört gözlemle çalışır. Tam joint base24 PASS, induction180 s TIMEOUT. Önceki kapanmış state kapsamı 1/2438, yeni bağımsız state kapanışı sıfır. | 83-bit latch-D öncülünün açık state/feedback ilişkilerini ve latch başlangıç/örnekleme bileşimini kapat. İç Q, enable veya başlangıç durumunu assume olarak sabitleme. Tam bağlamda tüm port safety, gerekli cover ve özgün RTL replay'i yeniden koş. |
+| Clock, reset, root-clock duruşu | İzole CG-A/B ile CG-D/E probe PASS. Native envanter hem ungated hem gated saat tüketicileri içeriyor. | Tam-core CG-D dış root duruşu, wake/scan ve tekrar reset davranışını gerçek saat ilişkileriyle ispatla. İzole probe sonuçlarını çekirdeğe taşımak için öncül ve kapsam bağlarını kur. |
+| Teknoloji entegrasyonu | Bloklarda gerçek Nangate45 mapped proof/STA çalışır. İzole CG-E'de CLKGATETST_X1, generated clock ve pulse kontrolü çalışır. | Tam çekirdek eşlemesinde ICG ve gerekli bütün hücrelerin model kapsamını doğrula. Gerçek generated clock, ilgili setup/hold, recovery/removal ve pulse kısıtlarını kur. Kaynak → mapped ispatı, Liberty/SDC/araç ve netlist bağlarını kurmadan alan/zamanlama seçimi yapma. Tam çekirdek fiziksel PPA ve güç için ayrıca fiziksel akış gerekir. |
+| ISA ve protokol | İzole blok ve normal fetch cover/replay kanıtları mevcut. | Referansa eşdeğerliğin yanında talimat düzeyi doğruluk, interrupt/debug/reset ve OBI protokol/ilerleme denetimlerini ayrı kabul olarak planla. |
+
+Kaynak ve mevcut kabul. [Çekirdek profili](../configs/cv32e40p_core_integration.json) · [Decoder fizibilitesi](CV32E40P_DECODER_PILOT.md) · [Çekirdek kapıları](CORE_INTEGRATION_PROOF_CONTRACT.md) · [Açık state yükümlülükleri](STATE_IMPLICATIONS_VALIDATION.md) · [Teknoloji saat kontrolleri](ROOT_CLOCK_TECHNOLOGY_VALIDATION.md).
+
+EC-08 regresyonundaki güncel çekirdek envanteri ve context-leaf fizibilitesi `PASS_WITH_WARNINGS`, CG-C `PARTIAL` verdi. Tam çekirdek olay ispatı bu regresyonun kapsamı dışında ve `NOT_RUN`. [Güncel CG-C kanıtı](../artifacts/platforms/cv32e40p_integration/20261208T131523Z_197c3486/results.json) · [Tam regresyon](../artifacts/validation/20261208T125842Z_2/summary.json).
+
+## İlk uygulanabilir entegrasyon dilimi
+
+Compressed decoder örneği `cv32e40p_top/core_i/if_stage_i/compressed_decoder_i`. Popcount örneği `cv32e40p_top/core_i/ex_stage_i/alu_i/popcnt_i`. Adayı çekirdeğin içinde kanıtlamak için referans ve aday snapshot'larında aynı yapısal konum doğrulanmalı. Bu hedefte bir koşuda yalnız tek dosya değişir. Mevcut aday, başka bir konfigürasyonun kanıtına dayanarak seçilmez. [IF bağlantısı](../third_party/cv32e40p/rtl/cv32e40p_if_stage.sv#L273) · [EX bağlantısı](../third_party/cv32e40p/rtl/cv32e40p_ex_stage.sv#L263) · [Popcount bağlantısı](../third_party/cv32e40p/rtl/cv32e40p_alu.sv#L744).
+
+1. **Yerinde aday kimliği.** EC-08'de yapısal sıralamanın ilk bulduğu `c01`, 71. satırdaki `instr_i[12:5] == 8'b0` karşılaştırmasını reduction ile yazar. Aynı havuzda en iyi ölçüme sahip altı adaydan biridir. İlk entegrasyon için bu tek kaynak değişimini sabit FPU=0 çekirdek profiline ayrı deney olarak aktar. Gerçek instance bağlantısını ve FPU=0 modül EQY, post-map ve ölçümünü yeniden doğrula. Context-leaf ispatı ve karşı örnek replay'i çekirdek bağlamı kabulünün ilk kapısıdır. [c01 ve havuz sonuçları](../artifacts/ec08/20261208-ranking/comparison.json).
+2. **Koşulsuz çekirdek safety.** Önce 83-bit feedback/latch öncülünün gerektirdiği kapalı yerel önermeleri gerçek zaman modeliyle kanıtla. Sonra bütün fiziksel çıkışları ve zorunlu gözlemleri aynı çekirdek miter'ında yeniden sınayarak base ve induction ile kapat. Eski TIMEOUT ve geçmiş altı tarihsel metadata ERROR kanıt günlüğünde kalır.
+3. **Teknoloji ve PPA.** Tam çekirdek CG-D/E ve RTL → mapped denetimlerinden sonra aynı Liberty, SDC, parametre ve araçla iki çekirdek dizaynını ölç. Şu anki blok data-arrival kazanımı çekirdek frekansı, güç veya fiziksel alan kazancına dönüştürülemez.
+
+Bu durum değerlendirmesi için çekirdek RTL'si değiştirilmedi. Tam çekirdek optimizasyonu, multicore ve SCI-E özgün yöntem seçimi ayrı geliştirme hedefleridir.

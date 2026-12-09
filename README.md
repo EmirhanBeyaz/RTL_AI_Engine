@@ -12,6 +12,16 @@ Yerel grafik arayüz, mevcut `serve` komutunun `--workbench` seçeneğiyle açı
 
 Aynı başlatıcının `--ec03` seçeneği, sabit CV32E40P compressed decoder için iki canlı strateji profili ve ayrı replay kontrolü açar. [EC-03 deneyleri ve çalıştırma](docs/EC03_CV32E40P_LIVE_OPTIMIZATION.md).
 
+`--ec04`, aynı decoder üzerinde dört eşit bütçeli üretim profili açar. Bölge tabanlı adaylar ve kaynak kataloğu arayüzde salt okunur incelenebilir. [EC-04 deneyleri ve çalıştırma](docs/EC04_STRUCTURE_AWARE_CANDIDATES.md).
+
+`--ec05`, serbest bölge, PROPOSE/ABSTAIN, dönüşüm rehberli ve deterministik üretim profillerini açar. Aynı decoder üzerinde deterministik reduction adayı gerçek EQY ve mapped proof sonrası zamanlama hedefinde %9,86 iyileşme sağladı. [EC-05 deneyleri ve çalıştırma](docs/EC05_STRUCTURED_TRANSFORMATIONS.md).
+
+`--ec06`, aynı dört profili CV32E40P decoder için altı sabit ve önceden doğrulanan bölgeyle açar. Canlı rehberli modelin bir adayı gerçek EQY ve mapped proof zincirini geçti. [EC-06 deneyleri ve çalıştırma](docs/EC06_FIXED_ELIGIBLE_REGIONS.md).
+
+`--ec07`, modelin serbest ifade üretimi ile kaynak ve tipe bağlı motor işlemi seçimini karşılaştırır. Tip denetimli kol altı gerçek decoder adayında EQY ve mapped proof PASS aldı. [EC-07 deneyleri ve çalıştırma](docs/EC07_TYPED_OPERATION_SELECTION.md).
+
+EC-08, iki CV32E40P blokunda K=1,3,5 EDA bütçeleriyle yapısal ve rastgele sıralamayı, yerel model kararını ve tam taramayı karşılaştırır. [EC-08 sonuçları ve çalıştırma](docs/EC08_BUDGETED_CANDIDATE_RANKING.md) · [Tam çekirdek entegrasyon durumu](docs/EC08_CORE_INTEGRATION_STATUS.md).
+
 Motor v1/v2 manifest, çok dosyalı RTL snapshot'ı, hiyerarşi analizi, lint, EQY, karşı örnek tekrarı, Yosys sentezi ve SQLite deney geçmişini destekler. `optimize` komutu dosyadan veya modelden gelen kombinasyonel adayları ölçer ve ispatlı alan veya zamanlama iyileşmesini seçer. Çevrimdışı model üretimi, onarım ve ayrı bir modelin aday incelemesi gerçek EDA ile doğrulandı. Özgün araştırma algoritması henüz seçilmedi. [Faz A sonuçları](docs/ACADEMIC_DEMO_PHASE_A.md), [Faz B canlı model kanıtı](docs/ACADEMIC_DEMO_PHASE_B.md), [Faz C model yönlendirme](docs/ACADEMIC_DEMO_PHASE_C.md).
 
 Sıralı devreler için ayrı `verify-sequential` komutu senkron reset veya açık dört fazlı asenkron reset sözleşmesiyle SBY/Bitwuzla ispatı ve özgün RTL'de Icarus tekrarı yapar. CV32E40P OBI bloğunda asenkron kontrol doğrulandı; bu akış sleep/core clock-gating veya tam çekirdek proof'u sağlamaz.

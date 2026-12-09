@@ -97,7 +97,12 @@ def run_core_event(output_root, database, *, config_path=None, integration_resul
         normal=wrappers/'probe.sv';normal.write_text(profile.wrapper(physical,spec['parameters']))
         faulty=wrappers/'output_fault.sv';faulty.write_text(profile.wrapper(physical,spec['parameters'],output_fault=True));remember([normal,faulty])
         base=source_set(core['source_set'],core_path.parent)
-        alternate=overridden_sources(base,{'third_party/cv32e40p/rtl/cv32e40p_compressed_decoder.sv':str(PROJECT/'platforms/cv32e40p/variants/compressed_decoder_boolean.sv')},PROJECT)
+        target='third_party/cv32e40p/rtl/cv32e40p_compressed_decoder.sv'
+        candidate_manifest=dependency['contexts']['candidate']['source_manifest']
+        candidate_path=(Path(dependency['directory'])/candidate_manifest['prefix']/target).resolve()
+        candidate_path.relative_to(Path(dependency['directory']).resolve())
+        remember({str(candidate_path):candidate_manifest['file_sha256'][target]})
+        alternate=overridden_sources(base,{target:str(candidate_path)},PROJECT)
         sources={'reference':profile.with_wrapper(base,normal),'candidate':profile.with_wrapper(alternate,normal),'output_fault':profile.with_wrapper(base,faulty)}
         prepared={};report['preparation']={};report['conversion']={}
         for name,source in sources.items():
