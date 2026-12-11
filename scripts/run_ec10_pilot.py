@@ -68,6 +68,11 @@ opt_clean
 write_json hierarchy.json
 """)
     require_pass(command)
+    return prove_reset_basis(runner, command, top, ("source.ys", "hierarchy.json"))
+
+
+def prove_reset_basis(runner, command, top, inputs):
+    out = runner.directory
     module = read(out / "reset-basis.json")["modules"][top]
     cone, state = reset_cone(module)
     save_json(out / "reset-cone.json", {"modules": {"reset_cone": cone}})
@@ -89,7 +94,7 @@ sat -verify -set-def-inputs -prove proposition 1
         raise ValueError("Source reset convergence lemma unclosed")
     return {"status": "PASS", "process": command, "reset_lemma": lemma, "ff_bits": state["ff_bits"],
             "latch_pins": state["latch_pins"], "evidence_sha256": binding(out, (
-                "source.ys", "hierarchy.json", "reset-basis.json", "reset-cone.json", "reset_lemma.log"))}
+                *inputs, "reset-basis.json", "reset-cone.json", "reset_lemma.log"))}
 
 
 def render(root, out, patches, first):

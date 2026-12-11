@@ -71,10 +71,18 @@ def _walk(node):
                 yield from _walk(child)
 
 
-def _type(data):
+def _type(data, declarations=None, seen=frozenset()):
+    if isinstance(data, str) and declarations is not None:
+        address = data.partition(" ")[0]
+        if address not in seen:
+            return _type(declarations.get(address), declarations, seen | {address})
     if not isinstance(data, dict):
         return None
     kind = data.get("kind")
+    if kind == "TypeAlias":
+        return _type(data.get("target"), declarations, seen)
+    if kind == "EnumType":
+        return _type(data.get("baseType"), declarations, seen)
     if kind == "ScalarType":
         return {"width": 1, "signed": data.get("isSigned")}
     if kind == "PredefinedIntegerType":
@@ -85,7 +93,7 @@ def _type(data):
             return {"width": width, "signed": data["name"] != "time"}
     if kind == "PackedArrayType":
         bounds = re.fullmatch(r"\[(-?\d+):(-?\d+)\]", data.get("range", ""))
-        element = _type(data.get("elementType", {}))
+        element = _type(data.get("elementType", {}), declarations, seen)
         if bounds and element:
             left, right = map(int, bounds.groups())
             return {"width": (abs(left - right) + 1) * element["width"], "signed": element["signed"]}
@@ -294,12 +302,17 @@ def capture_regions(runner, snapshot, target, knowledge, sealed, label, *, struc
     root = next((item for item in ast["design"]["members"] if item.get("kind") == "Instance" and item.get("name") == top), None)
     if not root:
         raise ValueError("Slang top missing")
-    ports = {node["name"]: (_type(node.get("type", {})), node.get("direction")) for node in root["body"]["members"]
+    declarations = {str(node["addr"]): node for node in _walk(ast) if "addr" in node}
+    ports = {node["name"]: (_type(node.get("type", {}), declarations), node.get("direction")) for node in root["body"]["members"]
              if node.get("kind") == "Port"}
-    expected_ports = {name: ({"width": meta["width"], "signed": bool(meta.get("signed"))},
-                             {"input": "In", "output": "Out"}[meta["direction"]])
-                      for name, meta in knowledge["instances"][top]["ports"].items()}
-    if ports != expected_ports:
+    expected_ports = knowledge["instances"][top]["ports"]
+    direction = {"input": "In", "output": "Out"}
+    if set(ports) != set(expected_ports) or any(
+        shape is None or shape["width"] != expected_ports[name]["width"]
+        or actual_direction != direction[expected_ports[name]["direction"]]
+        or ("signed" in expected_ports[name] and shape["signed"] != bool(expected_ports[name]["signed"]))
+        for name, (shape, actual_direction) in ports.items()
+    ):
         raise ValueError("Slang interface differs from HKL")
     context = knowledge["context_sha256"]
     source = (runner.directory / path).read_bytes()
@@ -310,6 +323,7 @@ def capture_regions(runner, snapshot, target, knowledge, sealed, label, *, struc
     return {"schema_version": 1, "kind": "rtl_expression_regions", "protocol": REGION_EDITS,
             "snapshot_sha256": snapshot.digest, "target_file": target, "target_sha256": _hash(source),
             "module": top, "knowledge_context_sha256": context, "regions": regions,
+            "slang_port_types": {name: typed for name, (typed, _) in ports.items()},
             "parameters": dict(runner.config.parameters),
             "evidence": bind_artifacts(runner.directory, {"ast": ast_path, "log": Path(command["log"]),
                                                         "version": Path(version["log"])}, sealed)}

@@ -114,7 +114,9 @@ def signature(module, buffers, constants, classes):
     return {tuple(sorted(net)) for net in endpoints.values()}, dict(sorted(counts.items()))
 
 
-def check(folder):
+def check(folder, *, top=TOP):
+    if not top.isidentifier():
+        raise ValueError("Invalid physical-design top")
     first = read(folder / "results.json")
     if first["status"] != "OBSERVED" or not unchanged(folder, first["input_sha256"] | first["output_sha256"]):
         raise ValueError("Incomplete physical flow or changed input/output")
@@ -134,13 +136,13 @@ def check(folder):
     for role in ("netlist", "cts", "repaired"):
         status = ys(runner, f"verify_{role}", f"""read_liberty -lib library.lib
 read_verilog {role}.v
-hierarchy -check -top {TOP}
+hierarchy -check -top {top}
 check -assert
 write_json verify_{role}.json
 """)
         if status["status"] != "PASS":
             raise ValueError(f"Could not re-import {role}")
-        signatures[role], counts = signature(read(folder / f"verify_{role}.json")["modules"][TOP], *models, classes)
+        signatures[role], counts = signature(read(folder / f"verify_{role}.json")["modules"][top], *models, classes)
         runs[role] = {"native": status, "identity_cells": counts}
     gold = signatures["netlist"]
     for role in ("cts", "repaired"):

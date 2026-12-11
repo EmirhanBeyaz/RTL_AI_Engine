@@ -70,7 +70,9 @@ puts "EC09_R1_PHYSICAL_DONE [check_setup -verbose]"
 """
 
 
-def run(source, out, tool, repair_setup=False, repair_reset=False):
+def run(source, out, tool, repair_setup=False, repair_reset=False, *, top="cv32e40p_top", die_size=400):
+    if not top.isidentifier() or type(die_size) is not int or not 100 <= die_size <= 2000:
+        raise ValueError("Invalid physical-design top or floorplan size")
     out.mkdir(parents=True)
     record = read(source / "results.json")
     for name in ("netlist.v", "constraints.sdc", "library.lib"):
@@ -86,11 +88,13 @@ def run(source, out, tool, repair_setup=False, repair_reset=False):
         copyfile(path, out / target)
     runner = EDARunner(SimpleNamespace(timeout_seconds=45), out)
     tie = ys(runner, "bind_ties", "read_liberty -lib library.lib\nread_verilog netlist.v\n"
-             "hierarchy -check -top cv32e40p_top\n"
+             f"hierarchy -check -top {top}\n"
              "hilomap -singleton -hicell LOGIC1_X1 Z -locell LOGIC0_X1 Z\n"
              "check -assert\nwrite_verilog -noattr tied_input.v\n")
     require_pass(tie)
-    recipe = RUN
+    recipe = RUN.replace("link_design cv32e40p_top", f"link_design {top}").replace(
+        "{0 0 400 400} -core_area {10 10 390 390}",
+        f"{{0 0 {die_size} {die_size}}} -core_area {{10 10 {die_size-10} {die_size-10}}}")
     if repair_reset:
         reset = ("insert_buffer -buffer_cell BUF_X8 -net rst_ni "
                  "-buffer_name ec09_reset_root -net_name ec09_reset_tree\n"

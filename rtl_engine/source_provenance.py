@@ -99,7 +99,17 @@ def _concrete_instances(ast, declarations):
     def children(body, prefix):
         for node in body.get("members", []):
             kind = node.get("kind")
-            if kind in {"GenerateBlock", "GenerateBlockArray"}:
+            if kind == "GenerateBlockArray":
+                scope = node.get("name")
+                variable = (node.get("loopVariable") or "").split(" ")[-1]
+                for entry in node.get("members", []):
+                    if entry.get("kind") != "GenerateBlock" or entry.get("isUninstantiated"):
+                        continue
+                    indices = [item.get("value", "") for item in entry.get("members", [])
+                               if item.get("kind") == "Parameter" and item.get("name") == variable]
+                    if scope and len(indices) == 1 and re.fullmatch(r"-?\d+", indices[0]):
+                        yield from children(entry, (*prefix, f"{scope}[{indices[0]}]"))
+            elif kind == "GenerateBlock" and not node.get("isUninstantiated"):
                 scope = node.get("name", "")
                 yield from children(node, (*prefix, scope) if scope else prefix)
             elif kind == "Instance":
@@ -116,24 +126,15 @@ def _concrete_instances(ast, declarations):
 def catalog_instances(ast, top, hierarchical, sources, snapshot_sha256):
     declarations = {str(node["addr"]): node for node in _walk(ast) if "addr" in node}
     ast_instances = _concrete_instances(ast, declarations)
+    by_dotted_path = defaultdict(list)
+    for path, value in ast_instances.items():
+        by_dotted_path[".".join(path)].append(value)
     results = {}
-
-    def port_type(value, seen=frozenset()):
-        if isinstance(value, str):
-            address = value.partition(" ")[0]
-            return port_type(declarations.get(address), seen | {address}) if address not in seen else None
-        data = _type(value)
-        if data or not isinstance(value, dict):
-            return data
-        if value.get("kind") == "TypeAlias":
-            return port_type(value.get("target"), seen)
-        if value.get("kind") == "EnumType":
-            return port_type(value.get("baseType"), seen)
-        return None
 
     def descend(module, path):
         design = hierarchical[module]
-        ref = ast_instances.get(path)
+        matches = by_dotted_path[".".join(path)]
+        ref = matches[0] if len(matches) == 1 else None
         origin = native_location(design["attributes"].get("src", ""))
         if not origin or ref is None:
             results[path] = {"status": "UNRESOLVED", "reason": "No exact Slang instance path or native origin"}
@@ -143,7 +144,7 @@ def catalog_instances(ast, top, hierarchical, sources, snapshot_sha256):
             slang_ports = {}
             for item in body.get("members", []):
                 if item.get("kind") == "Port":
-                    data = port_type(item.get("type"))
+                    data = _type(item.get("type"), declarations)
                     slang_ports[item["name"]] = (item["direction"], data and data["width"])
             native_ports = {name: ({"input": "In", "output": "Out", "inout": "InOut"}[p["direction"]],
                                    len(p["bits"])) for name, p in design["ports"].items()}

@@ -9,7 +9,7 @@ from scripts.run_ec09_core import read
 from scripts.run_ec09_core_technology import unchanged
 
 
-def reports(source, out, *, mode, top, clock_ports, count, openroad=None):
+def reports(source, out, *, mode, top, clock_ports, count, openroad=None, worst_slack=False):
     out.mkdir(parents=True)
     record = read(source / "results.json")
     if mode == "mapped":
@@ -49,6 +49,8 @@ report_tns -max -digits 6
 report_wns -min -digits 6
 report_tns -min -digits 6
 """
+    if worst_slack:
+        tcl += "report_worst_slack -max -digits 6\nreport_worst_slack -min -digits 6\n"
     script = out / "timing.tcl"
     script.write_text("if {[catch {\n" + tcl + "} why]} {puts stderr $why; exit 1}\nexit 0\n")
     run = run_command([*invocation, "timing.tcl"], out, out / "sta.log", timeout=60, env=env, measure_resources=True)
