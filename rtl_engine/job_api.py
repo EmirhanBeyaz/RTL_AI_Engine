@@ -8,11 +8,13 @@ import signal
 from threading import Event
 from urllib.parse import parse_qs, urlsplit
 
+from .instance_optimization import SCHEMA as INSTANCE_SCHEMA, preview as instance_preview
 from .experiment_store import ExperimentStore
 from .eda_runner import PROJECT
 from .job_queue import JobQueue, QueueFull
 from .job_service import JobEngine, load_job_profiles, read_artifact
 from .timing_paths import validate_report
+from .physical_route import validate_physical_report
 
 JOB_ID = re.compile(r"[0-9a-f]{32}")
 MAX_BODY = 8192
@@ -110,11 +112,33 @@ class JobHandler(BaseHTTPRequestHandler):
         if url.scheme or url.netloc or url.fragment or (url.query and (url.path, self.command) != ("/v1/jobs", "GET")):
             raise RequestError(400, "INVALID_REQUEST_TARGET")
         queue = self.server.queue
+        if url.path == "/v1/providers" and self.command == "GET":
+            return self.send_json(200, {"schema_version": 1, "profiles": self.server.engine.provider_catalog()})
+        if url.path == "/v1/provider-health" and self.command == "POST":
+            return self.send_json(200, self.server.engine.provider_health(self.body()))
         if url.path == "/v1/timing-analysis" and self.command == "GET":
             report = getattr(self.server, "timing_report", None)
             if report is None:
                 raise RequestError(404, "TIMING_ANALYSIS_UNAVAILABLE")
             return self.send_payload(200, report)
+        if url.path == "/v1/physical-evaluation" and self.command == "GET":
+            report = getattr(self.server, "physical_report", None)
+            if report is None:
+                raise RequestError(404, "PHYSICAL_EVALUATION_UNAVAILABLE")
+            return self.send_payload(200, report)
+        if url.path in {"/v1/instance-catalog", "/v1/instance-impact"}:
+            catalog = getattr(self.server, "instance_catalog", None)
+            if catalog is None:
+                raise RequestError(404, "INSTANCE_ANALYSIS_UNAVAILABLE")
+            if url.path == "/v1/instance-catalog" and self.command == "GET":
+                return self.send_json(200, catalog)
+            if url.path == "/v1/instance-impact" and self.command == "POST":
+                try:
+                    impact = instance_preview(catalog["hierarchy"], catalog["operations"], self.body())
+                except ValueError as error:
+                    raise RequestError(400, str(error)) from error
+                return self.send_json(200, impact)
+            raise RequestError(404, "ROUTE_NOT_FOUND")
         if url.path == "/v1/profiles" and self.command == "GET":
             return self.send_json(200, {"profiles": self.server.engine.catalog()})
         if url.path == "/v1/jobs":
@@ -178,7 +202,7 @@ def create_server(port, token, engine, queue, *, workbench=False):
     return server
 
 
-def serve(profiles_path, state_root, db, port, *, workbench=False, timing_report=None):
+def serve(profiles_path, state_root, db, port, *, workbench=False, timing_report=None, instance_report=None, physical_report=None):
     if not 1 <= port <= 65535:
         raise ValueError("API port must be in [1, 65535]")
     token = os.environ.get("RTL_ENGINE_API_TOKEN")
@@ -197,6 +221,25 @@ def serve(profiles_path, state_root, db, port, *, workbench=False, timing_report
                 raise ValueError("The timing report exceeds the API response limit")
             validate_report(json.loads(report))
             server.timing_report = report
+        if physical_report is not None:
+            with physical_report.open("rb") as stream:
+                report_bytes = stream.read(8 * 1024 * 1024 + 1)
+            if len(report_bytes) > 8 * 1024 * 1024:
+                raise ValueError("The physical report exceeds the API response limit")
+            validate_physical_report(json.loads(report_bytes))
+            server.physical_report = report_bytes
+        if instance_report is not None:
+            with instance_report.open("rb") as stream:
+                raw = stream.read(8 * 1024 * 1024 + 1)
+            if len(raw) > 8 * 1024 * 1024:
+                raise ValueError("The instance report exceeds the API response limit")
+            catalog = json.loads(raw)
+            if (not isinstance(catalog, dict) or catalog.get("schema") != INSTANCE_SCHEMA
+                    or not isinstance(catalog.get("operations"), dict)
+                    or not isinstance(catalog.get("hierarchy"), dict)
+                    or catalog["hierarchy"].get("schema") != INSTANCE_SCHEMA):
+                raise ValueError("Invalid instance report schema")
+            server.instance_catalog = catalog
         previous = {sig: signal.signal(sig, stop) for sig in (signal.SIGINT, signal.SIGTERM)}
         try:
             server.queue = JobQueue(state_root, engine.execute)

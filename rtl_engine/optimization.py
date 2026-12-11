@@ -26,6 +26,8 @@ from .hierarchy import map_source_changes
 from .lint_policy import lint_accepted
 from .measurement_policy import attach
 from .model_routes import ModelRoutes
+from .objectives import ObjectivePlan, Observation, decide
+from .orchestration import advisory_event, critique_consensus
 from .region_transformations import DETERMINISTIC_REGIONS, DIVERSITY_FORMATS, GUIDED_REGIONS, TYPED_REGIONS
 from .rtl_regions import apply_region_edit, candidate_region, capture_regions, surface_kind, verify_region_type
 from .source_snapshot import create_snapshot
@@ -42,6 +44,9 @@ ERROR_CODES = {
     "REGION_EXPRESSION_OUT_OF_SCOPE", "INVALID_REGION_EDIT", "REGION_CATALOG_UNAVAILABLE",
     "REGION_SCHEDULE_EXHAUSTED", "REGION_SCHEDULE_INELIGIBLE", "REGION_SCHEDULE_REQUIRES_INDEPENDENT_ATTEMPT",
     "TRIVIA_ONLY", "UNSUPPORTED_TRANSFORMATION", "INVALID_EXPRESSION",
+    "OOM", "RATE_LIMIT", "REMOTE_ENDPOINT_BLOCKED", "MODEL_UNAVAILABLE", "GPU_UNAVAILABLE", "LOCAL_RUNTIME_ERROR",
+    "MODEL_ASSET_INTEGRITY_ERROR", "RESOURCE_BUDGET_EXCEEDED", "PROVIDER_BUDGET_EXCEEDED", "COST_BUDGET_EXCEEDED",
+    "GPU_OFFLOAD_UNVERIFIED", "GPU_RESOURCE_RELEASE_UNVERIFIED", "PRICE_UNAVAILABLE", "ERROR",
 }
 
 
@@ -90,12 +95,15 @@ class Limits:
     candidates: int
     runtime_seconds: float
     candidate_seconds: float
+    eda_evaluations: int | None = None
 
     def __post_init__(self):
         if type(self.candidates) is not int or not 1 <= self.candidates <= 1000:
             raise ValueError("Candidate limit must be an integer from 1 to 1000")
         positive(self.runtime_seconds, "runtime_seconds")
         positive(self.candidate_seconds, "candidate_seconds")
+        if self.eda_evaluations is not None and (type(self.eda_evaluations) is not int or not 1 <= self.eda_evaluations <= self.candidates):
+            raise ValueError("EDA evaluation limit must be between one and the candidate limit")
 
 
 class SearchStrategy(Protocol):
@@ -153,6 +161,22 @@ def _seed(trial, snapshot, directory, target, ports):
         raise ValueError("A previous candidate changed before constructing model feedback")
     return CandidateSeed(trial["name"], snapshot.digest, data.decode("utf-8"),
                          "repair" if witness else "refine", witness)
+
+
+def _repair_evidence(directory, trial, snapshot, reference, sealed):
+    binding = trial["verification_binding"]
+    if (binding["candidate_sha256"] != snapshot.digest or binding["reference_sha256"] != reference.digest
+            or not snapshot.unchanged(directory) or not reference.unchanged(directory)):
+        raise ValueError("Repair evidence does not belong to the frozen reference and candidate")
+    work = directory / "trials" / trial["name"]
+    replay = trial["counterexample_replay"]
+    data = work / "counterexample.json"
+    if json.loads(data.read_text()) != replay:
+        raise ValueError("Repair replay artifact changed")
+    return bind_artifacts(directory, {"witness": Path(replay["trace"]), "replay": data,
+                                     "reference_log": work / "replay_reference.log",
+                                     "candidate_log": work / "replay_candidate.log",
+                                     "recipe": Path(binding["eqy_recipe"]["path"])}, sealed)
 
 
 def _prepare(runner, snapshot, trial):
@@ -253,6 +277,20 @@ def _trial(name, snapshot, changed):
             "source_manifest": snapshot.as_dict(), "changed_files": changed, "eligible": False}
 
 
+def _objective_observation(plan, trial):
+    measured = trial.get("technology_measurement", {})
+    binding = measured.get("artifact_binding", {}).get("status", "NOT_RUN")
+    rtl = trial.get("equivalence", {}).get("status", "NOT_RUN")
+    if trial["name"] == "reference" and trial["status"] == "PASS":
+        rtl = "PASS"
+    path_class = "input_output" if plan.path_class == "input_output" else "all"
+    return Observation(trial["name"], measured.get("metrics", {}), "mapped", measured.get("context_sha256"),
+                       (plan.scope_kind, plan.scope_target), path_class, rtl,
+                       measured.get("postmap_verification", {}).get("status", "NOT_RUN"), binding,
+                       measured.get("status", "NOT_RUN"), recipe_feasible=measured.get("feasible", False),
+                       completion="PASS" if trial["status"] in {"PASS", "VERIFIED_IMPROVEMENT", "VERIFIED_NO_IMPROVEMENT"} else trial["status"])
+
+
 def _write_report(path, report):
     temporary = path.with_suffix(".tmp")
     save_json(temporary, report)
@@ -272,6 +310,10 @@ def _validate_proposal(proposal, target, top):
 
 def _provider_code(error):
     return error.code if isinstance(error, ProviderError) and error.code in ERROR_CODES else "PROVIDER_ERROR"
+
+
+def _needs_regions(provider):
+    return getattr(provider, "uses_region_catalog", False) or getattr(provider, "proposal_format", None) in REGION_FORMATS
 
 
 def _review_candidate(reviewer, request, rtl, event, budget, review_seconds):
@@ -295,10 +337,12 @@ def _review_candidate(reviewer, request, rtl, event, budget, review_seconds):
         event.update(status="TIMEOUT" if code == "TIMEOUT" else "PROVIDER_ERROR", provider_error=code)
     finally:
         event["duration_seconds"] = round(time.monotonic() - start, 6)
+        if hasattr(reviewer, "last_calls"):
+            event["provider_calls"] = list(reviewer.last_calls)
     return None
 
 
-def optimize(config, target_file, provider, policy: RankingPolicy, limits, store, output_root,
+def optimize(config, target_file, provider, policy: RankingPolicy | ObjectivePlan, limits, store, output_root,
              *, strategy: SearchStrategy | None = None, cancel=None, allow_remote_source=False,
              model_routes: ModelRoutes | None = None):
     """Evaluate independent proposals against one frozen reference and tool recipe."""
@@ -306,9 +350,15 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
     target = relative_path(target_file, "optimization target")
     if config.measurement is None or target not in config.reference.files:
         raise ValueError("Optimization needs technology measurement and a declared target source")
-    if provider.identity.location != Location.LOCAL and allow_remote_source is not True:
+    multi_objective = isinstance(policy, ObjectivePlan)
+    if multi_objective:
+        policy.validate_live(config.top)
+    locations = getattr(provider, "locations", {provider.identity.location})
+    if locations - {Location.LOCAL} and allow_remote_source is not True:
         raise ValueError("Remote provider requires explicit source sharing authorization")
     routing = model_routes.describe(provider, allow_remote_source) if model_routes is not None else None
+    orchestration = model_routes.orchestration if model_routes else None
+    advisory_routes = (model_routes.tasks or {}) if orchestration else {}
     cancel = cancel if cancel is not None else Event()
     strategy = strategy if strategy is not None else IndependentProposals()
     run_budget = ExecutionBudget(time.monotonic() + limits.runtime_seconds, cancel)
@@ -325,13 +375,15 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
         "started_utc": datetime.now(timezone.utc).isoformat(),
         "provider": asdict(provider.identity), "source_sharing_authorized": allow_remote_source is True,
         "policy": policy.describe(), "strategy": strategy.name,
-        "budget": asdict(limits), "attempts": [], "trials": [],
+        "budget": {k: v for k, v in asdict(limits).items() if v is not None}, "attempts": [], "trials": [],
         "ranked_candidates": [], "best": None, "optimization_success": False,
         "formal_scope": "Combinational module and declared dependencies, binary inputs and fixed parameters",
         "metrics_scope": "Standard-cell area and post-synthesis STA without parasitics", "power": None,
     }
     if routing is not None:
         report["model_routing"] = routing
+    if orchestration:
+        report["orchestration"] = {**routing["orchestration"], "events": [], "repair_rounds": 0, "critique_rounds": 0}
     # The configuration is immutable for this run. Provider files are recorded per attempt.
     config = replace(config, candidates=())
     report["config"] = config.as_dict()
@@ -351,6 +403,18 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
     seen = {}
     shape_seen = set()
     catalogs = {}
+    eda_evaluations = 0
+    interaction = report.get("orchestration")
+    model_context = None
+
+    def event_for(role, payload, context, budget):
+        event = advisory_event(advisory_routes[role], role, payload, context, budget, allow_remote_source)
+        event["sequence"] = len(interaction["events"]) + 1
+        interaction["events"].append(event)
+        _write_report(path, report)
+        if event["status"] == "CANCELLED":
+            raise ExecutionStopped("CANCELLED")
+        return event
 
     def catalog(snapshot, label):
         if snapshot.digest not in catalogs:
@@ -421,14 +485,27 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
             frozen_sources = replace(reference.sources, root=frozen_root, members=tuple(
                 replace(member, path=frozen_root / member.relative_path) for member in reference.sources.members))
             region_roles = (provider, model_routes.repair if model_routes else None)
-            if any(getattr(role, "proposal_format", None) in REGION_FORMATS for role in region_roles):
+            if any(_needs_regions(role) for role in region_roles):
                 catalog(reference, "reference")
+            if interaction is not None:
+                model_context = {"module": config.top, "target_file": target, "scope": "module",
+                                 "reference_sha256": reference.digest,
+                                 "analysis_evidence": report["analysis_plan"]}
+                if "analysis" in advisory_routes:
+                    offered = catalogs.get(reference.digest, {}).get("regions", [])[:16]
+                    facts = {**model_context, "ports": analysis["ports"], "policy": report["policy"],
+                             "regions": [{key: region[key] for key in ("region_id", "kind", "operators")}
+                                         for region in offered]}
+                    advice = event_for("analysis", {"module": config.top, "facts": facts}, model_context, run_budget)
+                    if advice["status"] == "COMPLETED":
+                        model_context = {**model_context, "analysis_advice": advice["advice"]["summary"]}
             _write_report(path, report)
         feedback = []
         last_evidence_trial = None
         prior_reviews = {}
         metrics = baseline["technology_measurement"]["metrics"]
         baseline_feedback = Feedback("REFERENCE", None, metrics[AREA], metrics[ARRIVAL])
+        provider_stopped = False
         constraints = {
             **config.measurement.objective,
             "optimization": report["policy"],
@@ -436,17 +513,40 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
         }
         for number in range(1, limits.candidates + 1):
             run_budget.check()
+            if limits.eda_evaluations is not None and eda_evaluations >= limits.eda_evaluations:
+                report["stop_reason"] = "EDA_EVALUATION_LIMIT"
+                break
             start = time.monotonic()
             seed = None
-            if last_evidence_trial and getattr(strategy, "uses_seed", False):
+            request_context = model_context
+            if interaction is not None:
+                prior = last_evidence_trial
+                if (model_routes.repair and prior and prior["status"] == "FAIL"
+                        and interaction["repair_rounds"] < orchestration.max_repair_rounds):
+                    previous = snapshots[prior["name"]]
+                    seed = _seed(prior, previous, directory, target, baseline["analysis"]["ports"])
+                    last_evidence_trial = None
+                    if seed:
+                        evidence = _repair_evidence(directory, prior, previous, reference, sealed)
+                        request_context = {**model_context, "candidate_id": seed.attempt,
+                                           "candidate_sha256": seed.snapshot_sha256, "counterexample_evidence": evidence}
+                        if "cex_analysis" in advisory_routes:
+                            payload = {"module": config.top, "counterexample": {
+                                **asdict(seed.counterexample), "mismatched_outputs": list(seed.counterexample.mismatched_outputs)}}
+                            event = event_for("cex_analysis", payload, request_context, run_budget)
+                            if event["status"] == "COMPLETED":
+                                request_context = {**request_context, "cex_advice": event["advice"]["summary"]}
+            elif last_evidence_trial and getattr(strategy, "uses_seed", False):
                 seed = _seed(last_evidence_trial, snapshots[last_evidence_trial["name"]], directory, target,
                              baseline["analysis"]["ports"])
-            request = strategy.next_request(CandidateRequest(
+            initial = CandidateRequest(
                 config.top, target, rtl, reference.digest,
                 report["policy"].get("metric", "custom"), number, tuple(feedback),
                 seed=seed, constraints=constraints, baseline=baseline_feedback,
                 analysis_plan=deepcopy(plan_context),
-                prior_review=prior_reviews.get(seed.attempt) if seed else None))
+                prior_review=prior_reviews.get(seed.attempt) if seed else None,
+                orchestration_context=request_context)
+            request = strategy.next_request(initial) if not (interaction is not None and seed) else initial
             run_budget.check()
             if request is None:
                 report["stop_reason"] = "STRATEGY_STOP"
@@ -461,7 +561,14 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
                 role = "repair" if seed and seed.counterexample and request.seed == seed else "generate"
                 if role == "repair" and model_routes.repair is not None:
                     active_provider = model_routes.repair
+                    if interaction is not None:
+                        interaction["repair_rounds"] += 1
                 attempt["model_call"] = {"role": role, "provider": routing["roles"][role], "status": "RUNNING"}
+                if request_context is not None:
+                    attempt["model_call"]["submission_context_sha256"] = fingerprint(request_context)
+                    attempt["model_call"]["reference_sha256"] = reference.digest
+                    if seed:
+                        attempt["model_call"]["counterexample_evidence"] = request_context["counterexample_evidence"]
             if origin := _candidate_origin(active_provider, role):
                 attempt["candidate_origin"] = origin
             if request.seed:
@@ -480,7 +587,7 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
                     call_start = time.monotonic()
                     try:
                         budget.check()
-                        if getattr(active_provider, "proposal_format", None) in REGION_FORMATS:
+                        if _needs_regions(active_provider):
                             base_name = request.seed.attempt if request.seed else "reference"
                             base_snapshot = snapshots[base_name]
                             if not base_snapshot.unchanged(directory):
@@ -494,6 +601,8 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
                         if call is not None:
                             call["status"] = ("ABSTAIN" if isinstance(proposal, Abstention)
                                               else "PROPOSED" if proposal is not None else "EXHAUSTED")
+                        if actual := getattr(active_provider, "last_provider", None):
+                            attempt["candidate_origin"] = _candidate_origin(actual, role)
                     except ExecutionStopped as error:
                         if call is not None:
                             call["status"] = error.status
@@ -507,10 +616,19 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
                             call.update(status=attempt["status"], provider_error=code)
                             if isinstance(error, ProviderError) and error.response:
                                 call.update(error.response)
+                        if getattr(active_provider, "provider_failure_terminal", False):
+                            provider_stopped = True
+                            report["stop_reason"] = code
+                            break
                         continue
                     finally:
                         if call is not None:
                             call["duration_seconds"] = round(time.monotonic() - call_start, 6)
+                            if hasattr(active_provider, "last_calls"):
+                                call["provider_calls"] = list(active_provider.last_calls)
+                            if interaction is not None:
+                                interaction["events"].append({"sequence": len(interaction["events"]) + 1,
+                                                              "candidate_id": name, **call})
                     budget.check()
                     if proposal is None:
                         report["stop_reason"] = "PROVIDER_EXHAUSTED"
@@ -576,6 +694,7 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
                         }
                         report["trials"].append(trial)
                         attempt["stage"] = "evaluation"
+                        eda_evaluations += 1
                         eda_started = time.monotonic()
                         try:
                             if proposal.region_edit:
@@ -608,23 +727,49 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
                         recipe = trial["verification_binding"].get("eqy_recipe")
                         if recipe:
                             sealed[recipe["path"]] = recipe["sha256"]
+                        if interaction is not None and attempt["status"] == "FAIL":
+                            trial["repair_evidence"] = _repair_evidence(directory, trial, snapshot, reference, sealed)
                         budget.check()
                         if attempt["status"] == "PASS":
                             measured = trial["technology_measurement"]
                             trial["measurement_delta"] = delta(baseline["technology_measurement"], measured)
-                            trial["within_constraints"] = bool(policy.within_constraints(trial))
-                            trial["eligible"] = bool(trial["within_constraints"] and policy.accepts(trial, baseline))
+                            if not multi_objective:
+                                trial["within_constraints"] = bool(policy.within_constraints(trial))
+                                trial["eligible"] = bool(trial["within_constraints"] and policy.accepts(trial, baseline))
                             attempt["status"] = "VERIFIED_IMPROVEMENT" if trial["eligible"] else "VERIFIED_NO_IMPROVEMENT"
-                        if model_routes and model_routes.reviewer and attempt["status"] in {
-                                "FAIL", "VERIFIED_IMPROVEMENT", "VERIFIED_NO_IMPROVEMENT"}:
+                        if (model_routes and model_routes.reviewer and attempt["status"] in {
+                                "FAIL", "VERIFIED_IMPROVEMENT", "VERIFIED_NO_IMPROVEMENT"}
+                                and (interaction is None or interaction["critique_rounds"] < orchestration.max_critique_rounds)):
                             event = {"role": "review", "provider": routing["roles"]["review"], "status": "RUNNING",
                                      "target_sha256": digest, "snapshot_sha256": snapshot.digest}
                             attempt["review"] = event
                             _write_report(path, report)
-                            review = _review_candidate(model_routes.reviewer, request, proposal.rtl, event,
+                            review_request = request
+                            if interaction is not None:
+                                interaction["critique_rounds"] += 1
+                                context = {**model_context, "candidate_id": name, "candidate_sha256": snapshot.digest,
+                                           "region_id": (proposal.region_edit or {}).get("region_id"),
+                                           "native_status": trial["equivalence"]["status"]}
+                                review_request = replace(request, orchestration_context=context)
+                                event["context"] = context
+                            review = _review_candidate(model_routes.reviewer, review_request, proposal.rtl, event,
                                                        budget, model_routes.review_seconds)
                             if review is not None:
                                 prior_reviews[name] = review
+                            if interaction is not None:
+                                reviews = [event]
+                                for index, critic in enumerate(model_routes.critics):
+                                    peer = {"role": "review", "provider": routing["critics"][index], "context": context}
+                                    _review_candidate(critic, review_request, proposal.rtl, peer, budget, model_routes.review_seconds)
+                                    reviews.append(peer)
+                                attempt["critiques"] = reviews
+                                for item in reviews:
+                                    interaction["events"].append({"sequence": len(interaction["events"]) + 1,
+                                                                  "candidate_id": name, **item})
+                                consensus = critique_consensus(reviews)
+                                attempt["critique_consensus"] = consensus
+                                if consensus["status"] == "CONFLICT":
+                                    prior_reviews.pop(name, None)
             except ExecutionStopped as error:
                 attempt["status"] = error.status
                 if error.status == "CANCELLED":
@@ -660,8 +805,18 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
             if exhausted:
                 break
         run_budget.check()
+        if "ranking" in advisory_routes:
+            options = {trial["name"]: {"snapshot_sha256": trial["source_sha256"], "status": trial["status"],
+                                       "rtl": trial.get("equivalence", {}).get("status", "NOT_RUN"),
+                                       "findings": next((a.get("critique_consensus") for a in report["attempts"]
+                                                         if a["name"] == trial["name"]), None)}
+                       for trial in report["trials"][1:33]}
+            if options:
+                recommendation = event_for("ranking", {"candidates": options}, model_context, run_budget)
+                if recommendation["status"] == "COMPLETED":
+                    interaction["recommended_priority"] = recommendation["advice"]["ranking"]
         report.setdefault("stop_reason", "CANDIDATE_LIMIT")
-        report["status"] = "NO_IMPROVEMENT"
+        report["status"] = "PROVIDER_ERROR" if provider_stopped else "NO_IMPROVEMENT"
     except ExecutionStopped as error:
         report.update(status=error.status, stop_reason=error.status)
     except Exception as error:
@@ -675,14 +830,46 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
         if (not report["sources_unchanged"] or not report["tool_and_recipe_inputs_unchanged"]
                 or (backend and not report["measurement_inputs_unchanged"])):
             report.update(status="ERROR", reason="First source, measurement or proof input changed")
-        if baseline and baseline.get("status") == "PASS" and report["status"] != "ERROR":
+        if baseline and baseline.get("status") == "PASS" and report["status"] != "ERROR" and multi_objective:
+            observations = [_objective_observation(policy, trial) for trial in report["trials"]]
+            decision = decide(policy, observations[0], observations[1:])
+            report["objective_result"] = decision
+            report["eda_evaluations"] = eda_evaluations
+            if report["status"] == "NO_IMPROVEMENT":
+                report["status"] = decision["status"]
+            selected = decision["selected"] if report["status"] in {"IMPROVED", "NO_IMPROVEMENT"} else None
+            if selected is None and decision["selected"] is not None:
+                decision["provisional_selection"] = decision["selected"]
+                decision["selected"] = None
+                for row in decision["observations"]:
+                    if row["fully_accepted"]:
+                        row.update(fully_accepted=False, decision=report["status"])
+            report["ranked_candidates"] = [name for name in decision["ranking"] if name != "reference"]
+            attempts = {attempt["name"]: attempt for attempt in report["attempts"]}
+            for trial, row in zip(report["trials"], decision["observations"], strict=True):
+                trial["objective_decision"] = row
+                if trial["name"] in attempts:
+                    attempts[trial["name"]]["objective_decision"] = row["decision"]
+                if trial["name"] == selected:
+                    report["best"] = {"name": selected, "source_sha256": trial["source_sha256"],
+                                      "snapshot": trial["snapshot"], "metrics": trial["technology_measurement"]["metrics"]}
+                    save_json(directory / "best_source_set.json", snapshots[selected].as_dict())
+            # The untouched reference is always available independently of feasibility.
+            report["preserved_reference"] = {"name": "reference", "snapshot": baseline["snapshot"],
+                                             "source_sha256": baseline["source_sha256"]}
+            if selected and selected != "reference":
+                report["optimization_success"] = True
+                next(trial for trial in report["trials"] if trial["name"] == selected).update(
+                    eligible=True, status="VERIFIED_IMPROVEMENT")
+                attempts[selected]["status"] = "VERIFIED_IMPROVEMENT"
+        elif baseline and baseline.get("status") == "PASS" and report["status"] != "ERROR":
             ranked = sorted((trial for trial in report["trials"][1:] if trial.get("within_constraints")
                              and trial["status"] in {"VERIFIED_IMPROVEMENT", "VERIFIED_NO_IMPROVEMENT"}),
                             key=lambda trial: (policy.score(trial), trial["name"]))
             report["ranked_candidates"] = [trial["name"] for trial in ranked]
             # A cancelled run keeps the verified reference, even if earlier attempts succeeded.
             best = baseline
-            if report["status"] != "CANCELLED":
+            if report["status"] not in {"CANCELLED", "PROVIDER_ERROR"}:
                 best = next((trial for trial in ranked if trial["eligible"]), baseline)
             report["best"] = {"name": best["name"], "source_sha256": best["source_sha256"],
                               "snapshot": best["snapshot"],
@@ -694,6 +881,16 @@ def optimize(config, target_file, provider, policy: RankingPolicy, limits, store
             save_json(directory / "best_source_set.json", snapshots[best["name"]].as_dict())
     except Exception:
         report.update(status="ERROR", best=None, optimization_success=False, reason="Result finalization failed")
+    if interaction is not None:
+        report["eda_evaluations"] = eda_evaluations
+        if "explanation" in advisory_routes and report["status"] in {"IMPROVED", "NO_IMPROVEMENT"}:
+            facts = {**model_context, "native_result": report["status"],
+                     "selected": report["best"], "formal_scope": report["formal_scope"],
+                     "metrics_scope": report["metrics_scope"]}
+            try:
+                event_for("explanation", {"module": config.top, "facts": facts}, model_context, run_budget)
+            except ExecutionStopped as error:
+                report.update(status=error.status, stop_reason=error.status, best=None, optimization_success=False)
     report["finished_utc"] = datetime.now(timezone.utc).isoformat()
     _write_report(path, report)
     store.finish(report)

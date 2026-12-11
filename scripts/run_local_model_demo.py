@@ -2,13 +2,9 @@
 import argparse
 from contextlib import ExitStack, contextmanager
 from dataclasses import replace
-import http.client
 import json
-import os
 from pathlib import Path
 import signal
-import socket
-import subprocess
 from threading import Event
 import time
 from uuid import uuid4
@@ -16,7 +12,8 @@ from uuid import uuid4
 from rtl_engine.candidate_providers import ChatProvider, FileProvider, Location
 from rtl_engine.configuration import load_config
 from rtl_engine.eda_runner import PROJECT
-from rtl_engine.execution import save_json, sha256
+from rtl_engine.execution import ExecutionBudget, save_json, sha256
+from rtl_engine.local_model import llama_command, llama_process, local_port, validate_model_assets as validate_downloads
 from rtl_engine.experiment_store import ExperimentStore
 from rtl_engine.model_routes import ModelRoutes
 from rtl_engine.optimization import ConstrainedMinimum, Limits, RefineFromEvidence, optimize
@@ -36,78 +33,16 @@ class SeedThenModel:
         return self.provider.propose(request, budget)
 
 
-def validate_downloads(lock):
-    entries = ((lock["runtime"]["archive"], lock["runtime"]["sha256"]),
-               (lock["model"]["file"], lock["model"]["sha256"]))
-    for name, digest in entries:
-        if sha256(PROJECT / name) != digest:
-            raise ValueError("Local model or runtime package differs from the pinned publisher digest")
-    # Compare extracted executables and libraries with the verified archive.
-    import hashlib
-    import tarfile
-    runtime = PROJECT / Path(lock["runtime"]["server"]).parent.parent
-    with tarfile.open(PROJECT / lock["runtime"]["archive"], "r:gz") as archive:
-        for member in archive:
-            local = runtime / member.name
-            if member.isfile():
-                with archive.extractfile(member) as data:
-                    if sha256(local) != hashlib.file_digest(data, "sha256").hexdigest():
-                        raise ValueError("Extracted local runtime differs from pinned archive")
-            elif member.issym() and (not local.is_symlink() or os.readlink(local) != member.linkname):
-                raise ValueError("Extracted runtime link differs from pinned archive")
-
-
-def available_port():
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
-def wait_ready(process, port, cancel):
-    deadline = time.monotonic() + 45
-    while not cancel.is_set() and time.monotonic() < deadline:
-        if process.poll() is not None:
-            raise RuntimeError("Offline model server exited during startup")
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
-        try:
-            conn.request("GET", "/health")
-            response = conn.getresponse()
-            if response.status == 200:
-                return
-        except OSError:
-            pass
-        finally:
-            conn.close()
-        cancel.wait(0.25)
-    raise RuntimeError("Offline model server did not become ready")
-
-
 @contextmanager
 def offline_model(lock, directory, cancel, *, record, log, mode, ctx_size=8192):
-    port = available_port()
-    server = PROJECT / lock["runtime"]["server"]
-    alias = lock["model"]["alias"]
-    command = [
-        str(server), "--offline", "--no-webui", "--host", "127.0.0.1",
-        "--port", str(port), "--alias", alias, "--model", str(PROJECT / lock["model"]["file"]),
-        "--threads", "4", "--ctx-size", str(ctx_size), "--parallel", "1", "--n-gpu-layers", "0",
-        "--log-verbosity", "1",
-    ]
+    port = local_port()
+    command = llama_command(lock, port, ctx_size, 4, "cpu")
     save_json(directory / record, {
-        "command": command, "lock": lock, "server_sha256": sha256(server), "mode": mode,
+        "command": command, "lock": lock, "server_sha256": sha256(Path(command[0])), "mode": mode,
     })
-    with (directory / log).open("wb") as output:
-        process = subprocess.Popen(command, stdout=output, stderr=output)
-        try:
-            wait_ready(process, port, cancel)
-            yield ChatProvider(alias, Location.LOCAL, port=port)
-        finally:
-            process.terminate()
-            try:
-                process.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+    budget = ExecutionBudget(time.monotonic() + 45, cancel)
+    with (directory / log).open("w+b") as output, llama_process(command, budget, output, {}):
+        yield ChatProvider(lock["model"]["alias"], Location.LOCAL, port=port)
 
 
 def main():

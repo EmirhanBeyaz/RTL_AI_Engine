@@ -214,6 +214,8 @@ def test_chat_exchange_rejects_redirects_tool_actions_and_incomplete_results(
             pass
 
     monkeypatch.setattr("rtl_engine.candidate_providers.http.client.HTTPSConnection", Transport)
+    monkeypatch.setattr("rtl_engine.provider_network.socket.getaddrinfo", lambda *_a, **_k:
+                        [(2, 1, 6, "", ("93.184.216.34", 443))])
     receipt = Receipt()
     _generate_chat(receipt, ("https", "example.com", 443, "/v1/chat/completions"),
                    {"model": "synthetic"}, "test-key", 5)

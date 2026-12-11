@@ -20,7 +20,13 @@ def run_optimization(args, config, store):
         ARRIVAL, AREA, ConstrainedMinimum, IndependentProposals, Limits, RefineFromEvidence, optimize,
     )
 
-    policy = ConstrainedMinimum(ARRIVAL if args.objective == "timing" else AREA, args.max_area_um2)
+    if args.objective_policy:
+        from .objectives import ObjectivePlan
+        if args.objective is not None or args.max_area_um2 is not None:
+            raise ValueError("Use --objective-policy or legacy objective flags")
+        policy = ObjectivePlan.parse(json.loads(args.objective_policy.read_text()))
+    else:
+        policy = ConstrainedMinimum(ARRIVAL if args.objective == "timing" else AREA, args.max_area_um2)
     remote = args.server_model or args.cloud_model
     if remote and not args.allow_remote_source:
         raise ValueError("Remote generation requires --allow-remote-source")
@@ -48,14 +54,15 @@ def run_optimization(args, config, store):
     previous = {sig: signal.signal(sig, stop) for sig in (signal.SIGINT, signal.SIGTERM)}
     try:
         result = optimize(config, args.target_file, provider, policy,
-                          Limits(args.max_candidates, args.runtime_seconds, args.candidate_seconds),
+                          Limits(args.max_candidates, args.runtime_seconds, args.candidate_seconds, args.max_eda_evaluations),
                           store, args.output_root, strategy=strategy, cancel=cancel,
                           allow_remote_source=args.allow_remote_source, model_routes=routes)
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
     print(json.dumps(result, indent=2, ensure_ascii=False))
-    return {"IMPROVED": 0, "NO_IMPROVEMENT": 0, "TIMEOUT": 124, "CANCELLED": 130}.get(result["status"], 2)
+    return {"IMPROVED": 0, "NO_IMPROVEMENT": 0, "NOT_EVALUABLE": 3, "NO_FEASIBLE_SOLUTION": 3,
+            "TIMEOUT": 124, "CANCELLED": 130}.get(result["status"], 2)
 
 
 def main(argv=None):
@@ -67,6 +74,8 @@ def main(argv=None):
     service.add_argument("--state-root", type=Path, default=PROJECT / "artifacts/api")
     service.add_argument("--port", type=int, default=8765)
     service.add_argument("--workbench", action="store_true", help="Serve the local graphical workbench")
+    service.add_argument("--physical-report", type=Path, help="Serve a bound post-route measurement report")
+    service.add_argument("--instance-report", type=Path, help="Serve a frozen instance catalog and authenticated impact previews")
     service.add_argument("--timing-report", type=Path, help="Serve an existing versioned timing report over the authenticated API")
     run = commands.add_parser("evaluate", help="JSON manifestindeki RTL örneklerini değerlendir")
     run.add_argument("config", type=Path)
@@ -78,9 +87,11 @@ def main(argv=None):
     optimization = commands.add_parser("optimize", help="Optimize a declared combinational module with real EDA")
     optimization.add_argument("config", type=Path)
     optimization.add_argument("--target-file", required=True)
-    optimization.add_argument("--objective", choices=("area", "timing"), default="area")
+    optimization.add_argument("--objective", choices=("area", "timing"))
+    optimization.add_argument("--objective-policy", type=Path, help="Versioned user objective and constraint JSON")
     optimization.add_argument("--max-area-um2", type=float)
     optimization.add_argument("--max-candidates", type=int, default=8)
+    optimization.add_argument("--max-eda-evaluations", type=int)
     optimization.add_argument("--runtime-seconds", type=float, default=600)
     optimization.add_argument("--candidate-seconds", type=float, default=120)
     providers = optimization.add_mutually_exclusive_group()
@@ -115,7 +126,8 @@ def main(argv=None):
         if args.command == "serve":
             from .job_api import serve
             return serve(args.profiles, args.state_root, args.db, args.port, workbench=args.workbench,
-                         timing_report=args.timing_report)
+                         timing_report=args.timing_report, instance_report=args.instance_report,
+                         physical_report=args.physical_report)
         if args.command == "inspect-design":
             from .design_inspection import inspect_design
             result = inspect_design(load_config(args.config, allow_empty_candidates=True), args.output_root,

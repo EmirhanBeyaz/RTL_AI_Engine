@@ -120,7 +120,7 @@ class JobQueue:
             try:
                 outcome = self.execute(json.loads(row["body"]), self.root / "jobs" / job_id, cancel)
                 native = outcome["native_status"]
-                status = "COMPLETED" if native in {"PASS", "NO_IMPROVEMENT", "IMPROVED"} else (
+                status = "COMPLETED" if native in {"PASS", "NO_IMPROVEMENT", "IMPROVED", "NOT_EVALUABLE", "NO_FEASIBLE_SOLUTION"} else (
                     native if native in {"CANCELLED", "TIMEOUT"} else "FAILED")
                 error_code = outcome.get("error_code")
             except ExecutionStopped as error:

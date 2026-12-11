@@ -285,3 +285,30 @@ def test_changed_profile_prevents_pending_job_execution(tmp_path):
     root = tmp_path / "job"
     assert engine.execute(job, root, Event()) == {"native_status": "NOT_RUN", "error_code": "PROFILE_CHANGED"}
     assert not root.exists()
+
+
+def test_instance_impact_requires_token_and_rejects_shared_scope_leak():
+    from rtl_engine.experiment_manager import fingerprint
+    from rtl_engine.instance_optimization import SCHEMA
+
+    definition = "leaf.sv:1.8:leaf"
+    paths = ["top/a", "top/b"]
+    row = {"sha256": "a" * 64, "parameters": {}, "parent": "top"}
+    hierarchy = {"schema": SCHEMA, "top": "top", "instances": {"top": {"parent": None}, **dict.fromkeys(paths, row)},
+                 "definitions": {definition: paths}, "core_boundaries": paths, "groups": {},
+                 "design_sha256": "d" * 64}
+    catalog = {"schema": SCHEMA, "hierarchy": hierarchy,
+               "operations": {"assign": {"definition": definition, "base_sha256": row["sha256"],
+                                         "parameter_sha256": [fingerprint({})]}}}
+    server = SimpleNamespace(server_port=8765, token=TOKEN, queue=None, instance_catalog=catalog)
+    query = {"policy": "shared", "scope": {"kind": "entire-design", "id": "top"},
+             "edits": [{"operation": "assign", "policy": "shared",
+                        "scope": {"kind": "single-instance", "id": "top/a"}}]}
+    assert http(server, "GET", "/v1/instance-catalog", token=None)[0] == 401
+    assert http(server, "POST", "/v1/instance-impact", query, token=None)[0] == 401
+    assert http(server, "GET", "/v1/instance-catalog") == (200, catalog)
+    assert http(server, "POST", "/v1/instance-impact", query)[0] == 400
+    query["policy"] = query["edits"][0]["policy"] = "instance-specific"
+    code, result = http(server, "POST", "/v1/instance-impact", query)
+    assert code == 200 and result["direct"] == {"top/a": "assign"}
+    assert result["protected"] == ["top/b"] and result["indirect"] == ["top"]

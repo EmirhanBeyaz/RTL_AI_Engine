@@ -1,19 +1,22 @@
 """Trusted API profiles, existing EDA entry points and job-owned artifacts."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import difflib
 import hashlib
 import json
 from pathlib import Path
 import re
+from threading import Event
 import time
 
-from .candidate_providers import FileProvider
+from .candidate_providers import FileProvider, ProviderError
 from .configuration import load_config, relative_path
 from .design_inspection import inspect_design
 from .eda_runner import tool_environment
-from .execution import ExecutionBudget, execution_budget, sha256
+from .execution import ExecutionBudget, ExecutionStopped, execution_budget, sha256
 from .experiment_manager import evaluate, fingerprint
 from .model_routes import load_model_routes
+from .objectives import CONSTRAINTS, ObjectivePlan
+from .provider_policy import ProviderChain, capabilities
 from .optimization import (
     ARRIVAL, AREA, ConstrainedMinimum, IndependentProposals, Limits, RefineFromEvidence, optimize,
 )
@@ -33,7 +36,7 @@ class JobProfile:
     target: str | None
     operations: tuple[str, ...]
     limits: Limits
-    policy: ConstrainedMinimum
+    policy: ConstrainedMinimum | ObjectivePlan
     inputs: dict
     digest: str
     remote: bool
@@ -42,6 +45,7 @@ class JobProfile:
     routing: dict | None
     replay_control: str | None
     strategy: str
+    allow_objective_override: bool
 
     def unchanged(self):
         return all(path.is_file() and sha256(path) == digest for path, digest in self.inputs.items())
@@ -57,7 +61,8 @@ def _control_provider(config, target, name):
 
 def _profile(name, spec, base):
     fields = {"manifest", "model_routes", "target_file", "operations", "timeout_seconds",
-              "max_candidates", "candidate_seconds", "objective", "max_area_um2", "replay_control", "strategy"}
+              "max_candidates", "candidate_seconds", "objective", "max_area_um2", "replay_control", "strategy",
+              "objective_policy", "allow_objective_override", "max_eda_evaluations"}
     if not NAME.fullmatch(name) or not isinstance(spec, dict) or set(spec) - fields:
         raise ValueError("Invalid API profile name or fields")
     operations = spec.get("operations")
@@ -84,18 +89,24 @@ def _profile(name, spec, base):
             raise ValueError("Optimize profile requires a target file and technology measurement")
         if routes_path:
             generator, routes = load_model_routes(routes_path)
+            for _, configured_provider, _ in getattr(generator, "configured_providers", {}).values():
+                if asset := getattr(configured_provider, "configuration_path", None):
+                    inputs[asset] = sha256(asset)
             configured = routes.describe(generator, True)
             remote = configured["mode"] != "LOCAL"
             if control:
+                if isinstance(generator, ProviderChain) and not routes.orchestration:
+                    raise ValueError("Replay control is supported by the original local demo routes")
                 if remote or routes.repair is None:
                     raise ValueError("Replay control requires explicit LOCAL repair and LOCAL model routes")
-                generator = _control_provider(config, target, control)
-                control_path = generator.candidates[0][2]
+                fixture = _control_provider(config, target, control)
+                control_path = fixture.candidates[0][2]
+                generator = routes.with_replay_control(generator, fixture)
                 inputs[control_path] = sha256(control_path)
             routing = routes.describe(generator, True)
             for role, provider in (("generate", generator), ("repair", routes.repair or generator),
                                    ("review", routes.reviewer)):
-                if provider is not None:
+                if provider is not None and role in routing["roles"]:
                     # Remote paths and credentials stay in the server. Report only local connection coordinates.
                     port = getattr(provider, "port", None)
                     if getattr(provider, "endpoint", None) is not None and provider.identity.location == "LOCAL":
@@ -115,7 +126,8 @@ def _profile(name, spec, base):
         raise ValueError("Invalid API optimization strategy")
     if control and strategy != RefineFromEvidence.name:
         raise ValueError("Replay control requires refine_from_evidence")
-    limits = Limits(spec.get("max_candidates", 8), spec.get("timeout_seconds", 600), spec.get("candidate_seconds", 120))
+    limits = Limits(spec.get("max_candidates", 8), spec.get("timeout_seconds", 600),
+                    spec.get("candidate_seconds", 120), spec.get("max_eda_evaluations"))
     if control and limits.candidates < 2:
         raise ValueError("Replay control needs a candidate budget of at least two")
     if limits.runtime_seconds > 3600 or limits.candidate_seconds > 3600:
@@ -123,10 +135,20 @@ def _profile(name, spec, base):
     objective = spec.get("objective", "area")
     if objective not in ("area", "timing"):
         raise ValueError("Invalid API profile objective")
-    policy = ConstrainedMinimum(ARRIVAL if objective == "timing" else AREA, spec.get("max_area_um2"))
+    allow_override = spec.get("allow_objective_override", False)
+    if type(allow_override) is not bool or (set(spec) & {"objective_policy", "allow_objective_override", "max_eda_evaluations"}
+                                          and "optimize" not in operations):
+        raise ValueError("Objective options require an optimize profile")
+    if "objective_policy" in spec:
+        if set(spec) & {"objective", "max_area_um2"}:
+            raise ValueError("Use one objective policy per profile")
+        policy = ObjectivePlan.parse(spec["objective_policy"])
+        policy.validate_live(config.top)
+    else:
+        policy = ConstrainedMinimum(ARRIVAL if objective == "timing" else AREA, spec.get("max_area_um2"))
     identity = fingerprint({"spec": spec, "inputs": {str(path): digest for path, digest in inputs.items()}})
     profile = JobProfile(name, manifest, routes_path, target, tuple(operations), limits, policy, inputs,
-                         identity, remote, config.top, config.parameters, routing, control, strategy)
+                         identity, remote, config.top, config.parameters, routing, control, strategy, allow_override)
     if not profile.unchanged():
         raise ValueError("API profile changed during startup")
     return profile
@@ -234,6 +256,8 @@ def _outcome(report, root):
         replay = trial.get("counterexample_replay", {})
         if replay.get("status") == "PASS":
             add(f"{name}.counterexample", replay.get("trace"))
+        for label, binding in trial.get("repair_evidence", {}).items():
+            add(f"{name}.repair-{label}", binding["path"], binding["sha256"])
         if reference and name != "reference":
             try:
                 add(f"{name}.rtl-diff", _rtl_diff(run_root, reference, trial, report.get("target_file")))
@@ -260,12 +284,14 @@ class JobEngine:
                                                        p.routing["roles"]["generate"]["provider"] == "deterministic_regions" else
                                                        "model_routes" if p.routing else "files"),
                                   "replay_control": p.replay_control, "model_routing": p.routing,
-                                  "strategy": p.strategy}
+                                  "strategy": p.strategy,
+                                  **({"allow_objective_override": True} if p.allow_objective_override else {}),
+                                  **({"max_eda_evaluations": p.limits.eda_evaluations} if p.limits.eda_evaluations is not None else {})}
                  if "optimize" in p.operations else None}
                 for p in self.profiles.values()]
 
     def request(self, data):
-        fields = {"profile", "operation", "allow_remote_source"}
+        fields = {"profile", "operation", "allow_remote_source", "objective_policy", "budget", "model_provider", "provider_budget"}
         if (not isinstance(data, dict) or set(data) - fields or type(data.get("profile")) is not str
                 or type(data.get("operation")) is not str or type(data.get("allow_remote_source", False)) is not bool):
             raise ValueError("INVALID_JOB_REQUEST")
@@ -274,10 +300,35 @@ class JobEngine:
         if profile is None or operation not in profile.operations:
             raise ValueError("UNAVAILABLE_PROFILE_OPERATION")
         remote = operation == "optimize" and profile.remote
+        selection = set(data) & {"model_provider", "provider_budget"}
+        if selection:
+            if operation != "optimize" or not profile.routing or profile.routing["schema_version"] != 2 or not profile.unchanged():
+                raise ValueError("PROVIDER_SELECTION_UNAVAILABLE")
+            choice = data.get("model_provider")
+            if "model_provider" in selection and (not isinstance(choice, str) or choice not in profile.routing["generator_choices"]):
+                raise ValueError("PROVIDER_SELECTION_UNAVAILABLE")
+            if choice is not None:
+                remote = profile.routing["generator_choices"][choice]["requires_remote_source"]
+            if "provider_budget" in selection:
+                try:
+                    generator, _ = load_model_routes(profile.routes_path, choice)
+                    generator.restrict(data["provider_budget"])
+                except (ValueError, OSError):
+                    raise ValueError("INVALID_PROVIDER_BUDGET") from None
         if remote != data.get("allow_remote_source", False):
             raise ValueError("REMOTE_SOURCE_PERMISSION_REQUIRED" if remote else "UNEXPECTED_REMOTE_SOURCE_PERMISSION")
-        return {"profile": profile.name, "profile_sha256": profile.digest,
-                "operation": operation, "allow_remote_source": remote}
+        request = {"profile": profile.name, "profile_sha256": profile.digest,
+                   "operation": operation, "allow_remote_source": remote}
+        request.update({key: data[key] for key in selection})
+        if (options := set(data) & {"objective_policy", "budget"}):
+            if operation != "optimize" or not profile.allow_objective_override:
+                raise ValueError("OBJECTIVE_OVERRIDE_UNAVAILABLE")
+            try:
+                _job_optimization(profile, data)
+            except ValueError:
+                raise ValueError("INVALID_OBJECTIVE_OR_BUDGET") from None
+            request.update({key: data[key] for key in options})
+        return request
 
     def execute(self, request, root, cancel):
         profile = self.profiles.get(request["profile"])
@@ -292,16 +343,19 @@ class JobEngine:
         with execution_budget(budget):
             budget.check()
             if operation == "optimize":
+                policy, limits = _job_optimization(profile, request)
                 routes = None
                 if profile.routes_path:
-                    provider, routes = load_model_routes(profile.routes_path)
+                    provider, routes = load_model_routes(profile.routes_path, request.get("model_provider"))
+                    if "provider_budget" in request:
+                        provider.restrict(request["provider_budget"])
                     if profile.replay_control:
-                        provider = _control_provider(config, profile.target, profile.replay_control)
+                        provider = routes.with_replay_control(provider, _control_provider(config, profile.target, profile.replay_control))
                 else:
                     provider = FileProvider.from_config(config, profile.target)
                 if not profile.unchanged():
                     return {"native_status": "NOT_RUN", "error_code": "PROFILE_CHANGED"}
-                report = optimize(config, profile.target, provider, profile.policy, profile.limits, self.store, output,
+                report = optimize(config, profile.target, provider, policy, limits, self.store, output,
                                   strategy=STRATEGIES[profile.strategy](), cancel=cancel,
                                   allow_remote_source=request["allow_remote_source"], model_routes=routes)
             elif not profile.unchanged():
@@ -311,3 +365,66 @@ class JobEngine:
             else:
                 report = evaluate(config, self.store, output, env=env)
         return _outcome(report, root.resolve())
+
+    def provider_catalog(self):
+        rows = []
+        for profile in self.profiles.values():
+            if "optimize" not in profile.operations:
+                continue
+            description = profile.routing or {"schema_version": 1, "mode": "LOCAL", "roles": {"generate": capabilities(FileProvider(()))}}
+            rows.append({"profile": profile.name, "profile_sha256": profile.digest, **description})
+        return rows
+
+    def provider_health(self, data):
+        if (not isinstance(data, dict) or set(data) - {"profile", "provider"} or not isinstance(data.get("profile"), str)
+                or ("provider" in data and not isinstance(data["provider"], str))):
+            raise ValueError("INVALID_PROVIDER_PROBE")
+        profile = self.profiles.get(data["profile"])
+        if profile is None or "optimize" not in profile.operations or not profile.unchanged():
+            raise ValueError("PROVIDER_PROBE_UNAVAILABLE")
+        if profile.routes_path is None:
+            if "provider" in data:
+                raise ValueError("UNKNOWN_PROVIDER")
+            return {"status": "PASS", "scope": "deterministic profile configuration"}
+        provider, _ = load_model_routes(profile.routes_path)
+        if "provider" in data:
+            configured = getattr(provider, "configured_providers", {})
+            if data["provider"] not in configured:
+                raise ValueError("UNKNOWN_PROVIDER")
+            provider = configured[data["provider"]][1]
+        if provider.identity.location.value != "LOCAL":
+            return {"status": "NOT_RUN", "reason": "REMOTE_PROBE_REQUIRES_OPERATOR"}
+        try:
+            return provider.health(ExecutionBudget(time.monotonic() + 3, Event())) if hasattr(provider, "health") else {"status": "PASS", "scope": "configured provider"}
+        except ProviderError as error:
+            return {"status": error.code}
+        except ExecutionStopped as error:
+            return {"status": error.status}
+
+
+def _job_optimization(profile, request):
+    policy = profile.policy
+    if "objective_policy" in request:
+        policy = ObjectivePlan.parse(request["objective_policy"])
+        policy.validate_live(profile.top)
+        limits_by_metric = dict(policy.constraints)
+        fixed = (dict(profile.policy.constraints) if isinstance(profile.policy, ObjectivePlan) else
+                 {"max_area_um2": profile.policy.max_area_um2} if profile.policy.max_area_um2 is not None else {})
+        for name, limit in fixed.items():
+            strongest = min if CONSTRAINTS[name][1] == "max" else max
+            limits_by_metric[name] = strongest(limit, limits_by_metric.get(name, limit))
+        policy = replace(policy, constraints=tuple(sorted(limits_by_metric.items())))
+    limits = profile.limits
+    if "budget" not in request:
+        return policy, limits
+    budget = request["budget"]
+    if not isinstance(budget, dict) or not budget or set(budget) - {"candidates", "eda_evaluations"}:
+        raise ValueError("Invalid request budget")
+    ceiling = limits.candidates if limits.eda_evaluations is None else limits.eda_evaluations
+    count = budget.get("candidates", limits.candidates)
+    if type(count) is not int or not 1 <= count <= limits.candidates or (profile.replay_control and count < 2):
+        raise ValueError("Candidate budget exceeds profile or replay requires two attempts")
+    eda = budget.get("eda_evaluations", min(ceiling, count))
+    if type(eda) is not int or not 1 <= eda <= min(ceiling, count):
+        raise ValueError("EDA budget exceeds profile or candidate budget")
+    return policy, replace(limits, candidates=count, eda_evaluations=eda)
