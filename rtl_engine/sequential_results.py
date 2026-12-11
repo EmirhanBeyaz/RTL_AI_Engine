@@ -4,7 +4,7 @@ import re
 from .asynchronous_timing import initial_steps, is_asynchronous, validate_samples
 
 
-def classify_sby(directory, returncode, *, mode="prove", timed_out=False):
+def classify_sby(directory, returncode, *, mode="prove", timed_out=False, engine="smtbmc bitwuzla"):
     directory = Path(directory)
     status_file = directory / "status"
     words = status_file.read_text().split() if status_file.is_file() else []
@@ -32,6 +32,14 @@ def classify_sby(directory, returncode, *, mode="prove", timed_out=False):
             if "Reached cover statement" in log:
                 return result("PASS", "Post-reset comparison is reachable")
             return result("ERROR", "Cover PASS lacks a reached cover statement")
+        if mode == "prove" and engine == "abc pdr":
+            logfile = directory / "logfile.txt"
+            summary = logfile.read_text(errors="replace") if logfile.is_file() else ""
+            if re.search(r"\bProperty proved\.", read("logfile.txt")) and "(abc pdr) returned PASS" in summary:
+                evidence["pdr_invariant_proved"] = True
+                evidence["method"] = "ABC PDR unbounded safety"
+                return result("PASS", "Native PDR established the exact safety property")
+            return result("UNKNOWN", "PDR completion lacks native invariant evidence")
         if mode == "prove" and evidence["basecase_passed"] and evidence["induction_passed"]:
             return result("PASS", "Base case and temporal induction establish the stated safety contract")
         return result("UNKNOWN", "Bounded success or missing induction does not establish unbounded equivalence")

@@ -34,6 +34,13 @@ def inspect_design(config, output_root, *, target_file=None, env=None):
         result["elaboration"] = command = runner.command(["yosys", "-Q", "-T", "-s", recipe.name], "elaboration.log")
         result["status"] = command["status"]
         if command["status"] == "PASS":
+            parameters = runner.check_top_parameters(snapshot)
+            if parameters["status"] != "NOT_RUN":
+                result["parameter_binding"] = parameters
+            if parameters["status"] not in {"PASS", "NOT_RUN"}:
+                result.update(status=parameters["status"], reason=parameters["reason"])
+                save_json(path, result)
+                return result
             raw = json.loads((directory / "hierarchy.raw.json").read_text())
             hierarchy = directory / "hierarchy.json"
             save_json(hierarchy, build_hierarchy(raw, config.top, top_parameters=config.parameters))

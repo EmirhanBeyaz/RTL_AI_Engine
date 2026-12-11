@@ -41,10 +41,13 @@ def exact_fields(value, fields, name):
         raise ValueError(f"{name}: all fields must be explicit: {sorted(fields)}")
 
 
-def load_sequential_config(path):
+def load_sequential_config(path, *, allow_empty_candidates=False):
     path = Path(path).resolve()
     data = json.loads(path.read_text())
     measurement_data = data.pop("measurement", None)
+    frontend = data.pop("frontend", "yosys")
+    if frontend not in ("yosys", "slang"):
+        raise ValueError("frontend must be yosys or slang")
     exact_fields(data, {"schema_version", "kind", "name", "top", "reference", "candidates", "parameters",
                         "proof_context", "limits"}, "sequential experiment")
     version = data["schema_version"]
@@ -52,6 +55,10 @@ def load_sequential_config(path):
         raise ValueError("Expected sequential_equivalence schema_version=1 or 2")
     context = data["proof_context"]
     fields = {"clock", "reset", "initial_state", "comparison", "environment"}
+    if isinstance(context, dict) and "proof_engine" in context:
+        if version != 1 or context["proof_engine"] != "abc_pdr":
+            raise ValueError("ABC PDR requires the synchronous proof contract")
+        fields.add("proof_engine")
     exact_fields(context, fields | ({"timing"} if version == 2 else set()), "proof_context")
     clock, reset, comparison, environment = (context[key] for key in ("clock", "reset", "comparison", "environment"))
     exact_fields(clock, {"port", "edge"}, "clock")
@@ -74,8 +81,10 @@ def load_sequential_config(path):
         raise ValueError("reset.active_level must be integer 0 or 1")
     if type(reset["initial_cycles"]) is not int or not 1 <= reset["initial_cycles"] <= 8:
         raise ValueError("reset.initial_cycles must be in [1, 8]")
-    if context["initial_state"] != "unconstrained":
-        raise ValueError("DUT initial state must be explicitly unconstrained")
+    initial_state = context["initial_state"]
+    if (initial_state != "unconstrained" and
+            (version != 1 or initial_state != "declared_or_unconstrained")):
+        raise ValueError("Unsupported initial-state policy for the versioned proof contract")
     if (type(comparison["latency_cycles"]) is not int or comparison["latency_cycles"] != 0
             or comparison["sampling"] != ("after_settle_each_microstep" if version == 2 else "before_rising_edge")
             or comparison["start"] != "after_initial_reset"):
@@ -107,7 +116,7 @@ def load_sequential_config(path):
     if type(depth) is not int or not minimum_depth <= depth <= 100:
         raise ValueError("depth must allow reset and post-reset observation, and be at most 100")
     entries = data["candidates"]
-    if not isinstance(entries, list) or not 1 <= len(entries) <= 32:
+    if not isinstance(entries, list) or len(entries) > 32 or (not allow_empty_candidates and not entries):
         raise ValueError("Between 1 and 32 candidates are required")
     candidates, names = [], {"reference"}
     for entry in entries:
@@ -123,7 +132,7 @@ def load_sequential_config(path):
         raise ValueError("Initial sequential STA requires the synchronous proof clock and version 1 contract")
     return SequentialConfig(path, identifier(data["name"], "name"), identifier(data["top"], "top"),
                             source_set(data["reference"], path.parent), tuple(candidates), dict(parameters),
-                            context, float(timeout), depth, schema_version=version, measurement=measurement)
+                            context, float(timeout), depth, frontend=frontend, schema_version=version, measurement=measurement)
 
 
 def validate_design(design, top, context):
@@ -145,8 +154,13 @@ def validate_design(design, top, context):
     for name, value in context["environment"]["constant_inputs"].items():
         if name not in ports or ports[name]["direction"] != "input" or value >= 2**ports[name]["width"]:
             raise ValueError("Environment constant does not fit its input port")
-    if module.get("memories") or any("init" in n.get("attributes", {}) for n in module.get("netnames", {}).values()):
+    initialized = [wire for wire in module.get("netnames", {}).values() if "init" in wire.get("attributes", {})]
+    if module.get("memories") or (initialized and context["initial_state"] != "declared_or_unconstrained"):
         raise ValueError("Memories and initialized DUT state are outside this proof contract")
+    if any(not isinstance(wire["attributes"]["init"], str)
+           or len(wire["attributes"]["init"]) != len(wire["bits"])
+           or set(wire["attributes"]["init"]) - {"0", "1", "x"} for wire in initialized):
+        raise ValueError("Unsupported initialized state representation")
     clock_bit = module["ports"][clock]["bits"]
     state = 0
     for cell in module.get("cells", {}).values():

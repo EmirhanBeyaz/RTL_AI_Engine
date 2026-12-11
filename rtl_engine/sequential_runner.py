@@ -79,8 +79,9 @@ def run_formal(runner, name, ports, mode, *, relative=None, gold_path=None, gate
     (folder / "miter.sv").write_text((miter_builder or build_miter)(ports, runner.config.proof_context))
     config = folder / f"{mode}.sby"
     timing_option = "multiclock on\n" if is_asynchronous(runner.config.proof_context) else ""
+    engine = "abc pdr" if mode == "prove" and runner.config.proof_context.get("proof_engine") == "abc_pdr" else "smtbmc bitwuzla"
     config.write_text(f"[options]\nmode {mode}\ndepth {runner.config.depth}\n{timing_option}"
-                      f"[engines]\nsmtbmc bitwuzla\n[script]\n"
+                      f"[engines]\n{engine}\n[script]\n"
                       "read_verilog -formal -sv gold.v gate.v miter.sv\nprep -top rtl_engine_seq_miter"
                       + (" -flatten\nopt_merge -share_all\nopt_clean\n" if flatten else "\n")
                       + f"[files]\n{gold_path or 'trials/reference/gold.v'}\n{gate_path or relative + '/gate.v'}\n{relative}/miter.sv\n")
@@ -89,7 +90,8 @@ def run_formal(runner, name, ports, mode, *, relative=None, gold_path=None, gate
     before = {str(p): sha256(p) for p in [*native_inputs, config]} if miter_builder else {}
     result = runner.command(["sby", "-d", f"{relative}/{mode}", f"{relative}/{mode}.sby"], f"{relative}/{mode}.log",
                             measure_resources=measure_resources)
-    result.update(classify_sby(folder / mode, result["returncode"], mode=mode, timed_out=result["status"] == "TIMEOUT"))
+    result.update(classify_sby(folder / mode, result["returncode"], mode=mode,
+                               timed_out=result["status"] == "TIMEOUT", engine=engine))
     result["config_sha256"] = sha256(config)
     if miter_builder:
         copies = {str(folder / mode / 'src' / local): before[str(p)] for p, local in native_inputs.items()}
@@ -244,6 +246,9 @@ def evaluate_sequential(config, store, output_root, *, env=None, adapter=None):
               "source_sets": {n: s.as_dict() for n, s in snapshots.items()}, "trials": [],
               "python": sys.version, "python_executable": sys.executable,
               "automation_sha256": {p.name: sha256(p) for p in sorted(Path(__file__).parent.glob("*.py"))}}
+    if context["initial_state"] == "declared_or_unconstrained":
+        report["initial_state_scope"] = ("Explicit source initialization is retained. Undeclared state and "
+                                         "any unmapped initialization are unconstrained; compare after reset.")
     if adapter is not None:
         report.update(schema_version=1, kind='gated_control_event_equivalence', formal_scope=adapter.scope,
                       validation_adapter=adapter.identity(), input_manifest_sha256=sha256(config.path), optimization_success=False)

@@ -85,6 +85,34 @@ class EDARunner:
                     f"read_slang --top {self.config.top} --keep-hierarchy --single-unit {parameters} {includes} {defines} {files}\n")
         return f"read_verilog -sv {includes} {defines} {files}\n" + self.parameters()
 
+    def check_top_parameters(self, snapshot):
+        """Check Slang actually applied every override on lint-free import paths."""
+        if self.config.frontend != "slang" or not self.config.parameters:
+            return {"status": "NOT_RUN"}
+        output = "top-parameters.json"
+        top = self.config.top
+        args = ["slang", "--top", top, "--single-unit", "--ast-json", output,
+                "--ast-json-source-info", "--ast-json-scope", top]
+        args += [f"-G{name}={value}" for name, value in sorted(self.config.parameters.items())]
+        args += ["-I" + item for item in snapshot.include_directories()]
+        args += ["-D" + name + ("=" + str(value) if value is not None else "")
+                 for name, value in sorted(snapshot.sources.defines.items())]
+        result = self.command(args + snapshot.compiled_files(), "top-parameters.log")
+        if result["status"] != "PASS":
+            return {**result, "reason": "Slang parameter elaboration failed; see raw log"}
+        native = self.directory / output
+        ast = json.loads(native.read_text())
+        if ast.get("kind") != "Instance" or ast.get("name") != top:
+            return {**result, "status": "ERROR", "reason": "Slang parameter probe did not return the requested top"}
+        applied = {node["name"]: node.get("value") for node in ast["body"]["members"]
+                   if node.get("kind") == "Parameter" and not node.get("isLocal")
+                   and node.get("initializer", {}).get("source_file_start") == "<command-line>"}
+        missing = sorted(self.config.parameters.keys() - applied.keys())
+        result.update(applied=applied, ast_sha256=sha256(native))
+        if missing:
+            result.update(status="ERROR", reason="Unapplied top parameter overrides: " + ", ".join(missing))
+        return result
+
     def inspect_tools(self):
         commands = {"yosys": ["yosys", "-V"], "verilator": ["verilator", "--version"],
                     "eqy": ["eqy", "--version"], "abc": ["yosys-abc", "-c", "version"],
@@ -180,15 +208,29 @@ class EDARunner:
             result["ports"] = ports
         return result
 
-    def equivalent(self, name, reference, candidate):
+    def equivalent(self, name, reference, candidate, *, top_ports=None):
         workdir = f"trials/{name}/eqy"
         config = self.directory / f"trials/{name}/equivalence.eqy"
-        config.write_text(f"[gold]\n{self.read_source(reference)}prep -top {self.config.top}\n\n"
-                          f"[gate]\n{self.read_source(candidate)}prep -top {self.config.top}\n\n"
-                          f"[strategy simple]\nuse sat\ndepth {self.config.formal_depth}\n")
+        flatten = " -flatten" if top_ports is not None else ""
+        match = ""
+        if top_ports is not None:
+            from .configuration import identifier
+            match = f"[match {self.config.top}]\nnodefault\n" + "".join(
+                f"gold-match {identifier(port, 'proof port')}\n" for port in sorted(top_ports))
+        config.write_text(f"[gold]\n{self.read_source(reference)}prep -top {self.config.top}{flatten}\n\n"
+                          f"[gate]\n{self.read_source(candidate)}prep -top {self.config.top}{flatten}\n\n"
+                          f"{match}[strategy simple]\nuse sat\ndepth {self.config.formal_depth}\n")
         result = self.command(["eqy", "-d", workdir, config.relative_to(self.directory)], f"trials/{name}/equivalence.log")
         result.update(classify_eqy(self.directory / workdir, result["returncode"], timed_out=result["status"] == "TIMEOUT"))
         result.update(workdir=str(self.directory / workdir), config_sha256=sha256(config))
+        if top_ports is not None and result["status"] in ("PASS", "FAIL"):
+            matching = self.directory / workdir / "matched.ids"
+            actual = {tuple(line.split()) for line in matching.read_text().splitlines()
+                      if line.strip() and not line.startswith("#")} if matching.is_file() else set()
+            if actual != {(self.config.top, name, name) for name in top_ports}:
+                result.update(status="ERROR", reason="EQY did not use the declared top-port matches")
+            else:
+                result["match_file_sha256"] = sha256(matching)
         return result
 
     def synthesize(self, name, snapshot):
