@@ -4,6 +4,8 @@ Tarih: 26 Ekim 2026. Durum: kullanıcı tarafından tanımlanan kalıcı araşt�
 
 27 Aralık akademik demo önceliği modül düzeyindeki uygulamayı kapsar. Bağımsız aday sırası ve kısıtlı minimum seçimi mühendislik baseline'ıdır. Bilimsel kabul, özgün yöntem seçimi ve bütün çekirdek ile multicore deneyleri ayrı yükümlülükler olarak sürer. [Demo takvimi](PROJECT_SCOPE.md#27-aralık-akademik-demo).
 
+EC-16’daki sabit görev rotaları, kaynak bütçeleri, sıralı model çalıştırma ve advisory görüşleri ürün altyapısıdır. Canlı deneyler seçilmiş bir araştırma yöntemi veya çoklu model PPA üstünlüğü için kanıt sunmadı. [EC-16 deneyleri](EC16_MULTI_MODEL_ORCHESTRATION.md).
+
 ## 1. Hedef ve katkı ayrımı
 
 Uzun vadeli hedef, özgün bir RTL optimizasyon yöntemini SCI-E indeksli dergiye başvuruyu destekleyebilecek bilimsel çalışmaya dönüştürmektir. Yayın kabulü garanti değildir. Çalışan prototip, single-core/multicore desteği veya daha fazla LLM bağlantısı bilimsel özgünlüğü kendiliğinden sağlamaz.

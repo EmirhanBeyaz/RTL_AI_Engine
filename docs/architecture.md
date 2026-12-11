@@ -4,6 +4,10 @@
 
 Faz C görev bazlı model atamasında `ModelRoutes`, üretim, replay tabanlı onarım ve isteğe bağlı inceleme sağlayıcılarını çözer. Kontrolcü adayın EDA sonucunu ve her rolün olayını birlikte saklar. İnceleme, aday snapshot'ına bağlı sınırlı görüş verir. Onarım veya iyileştirme isteği bu görüşü bağlam olarak taşıyabilir. [Faz C sözleşmesi](ACADEMIC_DEMO_PHASE_C.md).
 
+EC-15 `ModelRoutes` v2, operatör tanımlı provider kimliklerini, görev zincirlerini ve ortak per-job bütçeyi mevcut `CandidateProvider` sözleşmesi üzerinden çözer. `ProviderChain` aday veya açık ABSTAIN döndürür. Optimizer formal, mapped, ölçüm ve EC-14 kabulünden sorumludur. `local_model` doğrulanmış llama.cpp paketinin yükleme ve boşaltmasını, `provider_network` HTTPS ve public IP bağını yönetir. HTTP keşif ve probe uçları yalnız operatörün tanımlı profillerini kullanır. [Sağlayıcı sözleşmesi ve kanıtlar](EC15_UNIFIED_AI_PROVIDERS.md).
+
+EC-16, v2 manifestine isteğe bağlı orkestrasyon planı ekler. API istemcisi onaylı profil ve seçenekleri seçer. Analyzer ve Critic yapılandırılmış bağlam sağlar, Repairer SHA bağlı özgün replay ile tetiklenir, Ranker aday önceliği önerir ve Reporter sonuç kapsamını açıklar. Tek yönetilen süreç slotu, model başına ve iş genelindeki tavanlar, sistem kaynak ölçümleri ve sınırlı rol turları birlikte uygulanır. Native kabul ve iş durumları `orchestration.events` içindeki model görüşlerinden ayrı sözleşmelerdir. [EC-16 API ve kanıt sözleşmesi](EC16_MULTI_MODEL_ORCHESTRATION.md#api-güvenlik-ve-kanıt-sözleşmesi).
+
 ## Akademik demo optimizasyon akışı
 
 Faz B, `CandidateRequest` içine referans ölçümleri, kısıtlar ve isteğe bağlı `CandidateSeed` ekler. `RefineFromEvidence` son RTL replay ile doğrulanmış hatayı veya ölçülen eşdeğer adayı kullanır. Model taşıma katmanı Ollama, yerel llama.cpp ve izinli HTTPS Chat Completions uç noktalarını ortak iptal edilebilir işçi üzerinden çağırır. Denetleyici hem aday snapshot'ını hem doğrulama sözleşmesini deney kaydına bağlar. [Canlı üretim ve onarım kanıtı](ACADEMIC_DEMO_PHASE_B.md).
@@ -27,6 +31,7 @@ Bu dosya çalışan bileşenleri ve planlanan teknik ayrımları açıklar. Kaps
 | `rtl_engine/__main__.py` | evaluate, list, show ve compare komutları |
 | `rtl_engine/configuration.py` | v1/v2 manifest, kaynak kümeleri, include/define, override ve parametre doğrulama |
 | `rtl_engine/source_snapshot.py` | Sıralı kaynak/header kümesini kopyalama, dosya ve küme SHA-256 kaydı |
+| `rtl_engine/project_export.py` | Göreli manifest ve SHA ile kaynak setini yeni bir dizine aktarma, bağımsız elaborasyon/sentez ile tekrar okuma |
 | `rtl_engine/hierarchy.py` | Flatten öncesi modül/instance grafiği ve dosya bazlı tanım-instance eşlemesi |
 | `rtl_engine/eda_runner.py` | Lint, RTL analizi, eşdeğerlik, karşı örnek tekrarı ve sentez |
 | `rtl_engine/equivalence_results.py` | EQY durum/log/karşı örnek kanıtlarının sınıflandırılması |
@@ -69,6 +74,8 @@ Lint varsayılanı korunur. İsteğe bağlı `lint_policy` kendi sürümünü ta
 Kombinasyonel replay, tam `__pi_` giriş vektörünü ister. EQY partition'ı girişi dilimlediğinde VCD'de hem `gold.<port>` hem `gate.<port>` tam genişlikte, bilinen ve eşit vektörler varsa bunlar yalnız **aday giriş** olarak kullanılabilir. Özgün iki RTL snapshot'ında bütün çıkışlar yeniden değerlendirilir; gerçek fark yoksa FAIL kabul edilmez. Eksik/bilinmeyen/çelişen vektör veya yanlış genişlik UNKNOWN kalır; eksik bit sıfırla doldurulmaz. Giriş vektörünün kaynağı karşı örnek kaydındadır. Bu, sıralı iz/başlangıç kurallarını değiştirmez.
 
 ## Desteklenen kapsam
+
+EC-13, gerçek bağımsız UART'ta açılabilir senkron başlangıç durumu sözleşmesini ve ABC PDR RTL→mapped ispatını doğruladı. Slang port tip çözümü ve generate yolları signed parametreli çok dosyalı projede denetlendi. Lint içermeyen import/reimport yolunda uygulanmış top parametreleri doğrudan Slang AST'den kontrol edilir. Portable export kaynak ve bağımlılıkları SHA bağlı yeni manifestte taşır. Sabit elaborasyondan üretilen instance-specific çıktı, kendi parametre kapsamıyla kaydedilir. [Gerçek RTL/IP kanıtları](EC13_GENERAL_PURPOSE_IP_VALIDATION.md).
 
 Tek veya çok dosyalı küçük kombinasyonel Verilog/SystemVerilog; sıralı kaynaklar, beyan edilmiş literal header bağımlılıkları, include dizinleri, basit define'lar ve tam sayı parametreleri desteklenir. Yosys yerleşik ön yüzü korunur; açıkça seçilen Slang ön yüzüyle paket/import ve generate hiyerarşisi örneği doğrulanmıştır. Bu, bütün SystemVerilog dilinin veya gerçek işlemci IP'lerinin desteklendiği iddiası değildir.
 
@@ -135,6 +142,8 @@ Kaynak kümesi ve flatten öncesi hiyerarşi kontrollü örneklerde ve sabit CV3
 
 ## Algoritma ve sistem değerlendirmesinin ayrımı
 
+EC-14 `ObjectivePlan` sabit metrikleri, birimleri, yönleri, kapsamı, aşamayı, yol sınıfını ve hard constraint’leri açıkça tanımlar. `decide`, mevcut native kanıtları karşılaştırır ve karar üretir. Eski `ConstrainedMinimum` akışı kullanılmaya devam eder. Yapılandırılabilir hedef süreci modelden bağımsızdır. Yetkilendirilmiş API profillerinde istek bütçeyi azaltabilir ve kullanıcı hedefi belirleyebilir. Operatör kısıtları ve native proof geçitleri korunur. [EC-14 sözleşmesi ve deneyler](EC14_MULTI_OBJECTIVE_OPTIMIZATION.md).
+
 Planlanan görev sınırları:
 
 | Bileşen | Sorumluluk | Bugünkü durum |
@@ -147,7 +156,8 @@ Planlanan görev sınırları:
 | İş birliği, sağlayıcı adaptörleri ve yürütme scheduler'ı | Yapılandırılmış rol/bağlam aktarımı; LOCAL/SERVER/CLOUD çağrıları, seri yükleme/boşaltma veya izinli paralellik | AMO-01 taslağı; gerçek model çağrısı/yaşam döngüsü yok |
 | ProofContext ve EDARunner | Doğrulama kapsamı/varsayımları ve araç çağrıları | Kombinasyonel EDARunner, senkron F4-A ve dört fazlı asenkron F4-B blok modeli var; çoklu DUT saati/clock-gating/çekirdek proof yok |
 | MeasurementRecipe | Generic/teknoloji/fiziksel ölçüm tarifi; birimler ve koşul kimliği | Generic ve isteğe bağlı Nangate45 alan/STA tarifleri var; genel fiziksel adaptör yok |
-| SystemEvaluation | Single-core ve multicore PPA/workload/protokol sonuçlarını ayrı ölçme | Yok |
+| SystemEvaluation | Single-core ve multicore PPA/workload/protokol sonuçlarını ayrı ölçme | EC-11 kontrollü bağımsız ve ortak veri çift çekirdek, reset kapsamlı kaynak ispatı, mapped ve yerleşim/CTS tanısı. Workload ve tam RTL→mapped açık. |
+| Instance optimization | Elabore yola, tanıma, parametreye ve kaynak SHA’ya bağlı etki önizlemesi ve native RTL specialization | Shared, instance-specific ve hybrid pilotta çalışır. Katalog ve etki önizlemesi yerel kimlik doğrulamalı API’dedir. |
 | ExperimentStore | Tekrarlanabilir kayıt, konfigürasyon/seed/tekrar ve karşılaştırma | SQLite var; araştırma/sistem alanları genişletilecek |
 
 CV32E40P ilk adaptör/test platformudur; ISA'ya özgü doğrulama veya uygulama kuralları genel EDARunner'a gömülmeyecek. Birden çok instance'a uygulanan patch'in hedefleri ve etki kapsamı kayıt altında tutulacak. Paylaşımlı kaynak değişikliklerinin protokol/veri/ilerleme değerlendirmesi çekirdek içi eşdeğerlikten ayrı olacak.

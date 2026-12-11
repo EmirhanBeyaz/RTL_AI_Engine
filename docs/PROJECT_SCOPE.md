@@ -52,6 +52,18 @@ Faz D backend API, asenkron iş kuyruğu, iptal, native sonuç ve RTL farkı/VCD
 
 9 Aralık EC-10 PARTIAL. Gerçek mapped netlist ve hiyerarşi bütün pinlerde bağlandı. Kritik 17 hücrenin iki ifade ilişkisi dolaylı, 15’i açık. Sabit üç aday ve birleşik değişiklik reset kapsamlı çekirdek RTL PASS aldı. B, eşit bütçeli mapped karşılaştırmada A’yı geçemedi. B placement/CTS sonucu ve fiziksel netlist bağının PASS olması tanısal 10 ns profile aittir. Tam RTL→mapped, sign-off ve CG-C açık. Referans korunur. [EC-10 pilotu](EC10_CRITICAL_PATH_MULTIMODULE.md).
 
+9 Aralık EC-11, bağımsız ve ortak veri yolu CV32E40P çift çekirdekleri için genel instance kapsamı, shared/instance-specific/hybrid native specialization ve reset kapsamlı kaynak ispatı ekledi. Mapped hold ihlalleri ve tam RTL→mapped yükümlülüğü seçim kapısını açık bırakır. Referans korunur. Quad-core yalnız elaboration ve etki analizi aldı. [EC-11 ölçümleri ve kabul sınırları](EC11_MULTICORE_INSTANCE_OPTIMIZATION.md).
+
+9 Aralık EC-12 PARTIAL. S0/S1 gerçekten yönlendirildi, OpenRCX SPEF ve mapped→routed terminal bağı doğrulandı. DRC ve max capacitance ihlalleri fiziksel kabulü engelledi. D0/D4 sıfır taşmayla global routing aldı. Referans seçili. [EC-12 post-route ölçümleri](EC12_POST_ROUTE_PHYSICAL_PPA.md).
+
+10 Aralık EC-13 PARTIAL. wbuart32 UART referansı gerçek RTL→mapped ve STA PASS aldı. PicoRV32 içe aktarıldı, native EQY ve upstream smoke doğrulandı, mapped proof UNKNOWN kaldı. İki parametreli örnekte shared ve instance-specific iş akışları, native negatif replay ile bağımsız export/reimport geçti. Ibex ALU elaboration PASS, strict lint ERROR. Referanslar seçili. HTTP instance job EC-17'ye açık. [EC-13 genel amaçlı RTL/IP doğrulaması](EC13_GENERAL_PURPOSE_IP_VALIDATION.md).
+
+10 Aralık EC-14 PARTIAL. Kullanıcı hedefleri, sert kısıtlar ve Pareto sıralaması mevcut native kabul kapılarıyla birleşti. Gerçek decoder API işi 255 µm² alan sınırında c01 adayını seçti ve veri varışı %9,86 düştü. Aynı havuzda Area referansı seçti. Core, dual-core ve vectorless post-route sıralamaları tanısal kaldı. Aktivite tabanlı native güç ölçümü ve HTTP instance job açık. [EC-14 hedefler ve kanıtlar](EC14_MULTI_OBJECTIVE_OPTIMIZATION.md).
+
+10 Aralık EC-15 PARTIAL. İzinli sağlayıcı rotaları, görev/çağrı bütçesi, TLS ve kaynak paylaşımı geçidi, model yükleme/boşaltma ve sınırlı fallback birleşti. Qwen2.5-Coder 0.5B gerçek CPU çıkarımı ABSTAIN verdi. GPU sürücüsüne erişilemedi, CPU fallback gözlendi. Mevcut deterministik ALU işi formel ve EC-14 hedef kapılarını geçti. Uzak ve bulut canlı kabulü açık. [EC-15 sağlayıcı kapsamı ve kanıtları](EC15_UNIFIED_AI_PROVIDERS.md).
+
+11 Aralık EC-16 PARTIAL. İzinli görev profilleri, model başına ve ortak kaynak bütçeleri, sıralı model yaşam döngüsü ve SHA bağlı replay onarımı modül optimizasyonunda etkin. Kurulu iki Qwen CPU modeli aynı işte doğrulandı. Canlı üretim PPA kazanmadı, onarım adayını kapsam geçidi reddetti. NVIDIA’nın yerel DKMS sertifikası kayıtlı değil ve kurulu llama.cpp CPU derlemesi. GPU çıkarımı ve CPU/GPU kıyası BLOCKED. HTTP instance işi ayrı EC-17 kapsamındadır. [EC-16 kabulü](EC16_MULTI_MODEL_ORCHESTRATION.md).
+
 ## 1. Ürün amacı ve mimari sınır
 
 RTL AI Engine, gerçek dijital donanım ve işlemci IP projelerini analiz eden, optimizasyon bölgeleri belirleyen, aday tasarım üreten ve bunları formel doğrulama/ölçümden geçiren genel bir EDA araştırma platformudur. RISC-V, ilk gerçek test platformudur; çekirdek altyapının zorunlu ISA'sı değildir.
