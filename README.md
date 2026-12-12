@@ -21,6 +21,8 @@ bash scripts/release.sh stop
 
 Yerel grafik arayüz, mevcut `serve` komutunun `--workbench` seçeneğiyle açılır. Profil seçimi, iş kuyruğu, formel kanıt, alan ve zamanlama ölçümü, RTL farkı ve karşı örnek VCD'si tek çalışma alanından erişilebilir. [Arayüz kurulumu ve doğrulama kayıtları](docs/ACADEMIC_DEMO_FRONTEND.md).
 
+UI-01 Workbench, native hedef ve bütçe ayarlarını, instance önizlemeyi, kaynak ve ZIP indirmelerini ve gerçek model çağrılarını mevcut Stitch ekranlarına bağlar. [Entegrasyon ve tarayıcı kabulü](docs/UI01_FRONTEND_INTEGRATION.md) · [22 rota ve API kapsamı](docs/UI01_ROUTE_API_COVERAGE.md).
+
 İki sabit çevrimdışı llama.cpp modeliyle ALU aday üretimini, karşı örnekle onarımı ve danışman incelemesini çalıştırmak için yerel model başlatıcısı kullanılabilir. [UI-02 kurulumu ve kanıtlar](docs/ACADEMIC_DEMO_UI_02.md).
 
 Aynı başlatıcının `--ec03` seçeneği, sabit CV32E40P compressed decoder için iki canlı strateji profili ve ayrı replay kontrolü açar. [EC-03 deneyleri ve çalıştırma](docs/EC03_CV32E40P_LIVE_OPTIMIZATION.md).
