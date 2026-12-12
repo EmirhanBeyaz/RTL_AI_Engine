@@ -139,6 +139,7 @@ def report(args):
         storage[label] = {"status": state, "path": str(path), **limit.describe()}
     try:
         with socket.socket() as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind(("127.0.0.1", args.port))
         port_status = "AVAILABLE"
     except OSError as error:

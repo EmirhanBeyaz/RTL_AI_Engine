@@ -93,7 +93,7 @@ def build(directory, doctor_path):
     directory.mkdir(parents=True, exist_ok=False)
     bundle = directory / ("rtl-ai-engine-" + manifest["release"] + ".tar.gz")
     files[MANIFEST] = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
-    with bundle.open("xb") as output, gzip.GzipFile(filename="", fileobj=output, mtime=0) as encoded:
+    with bundle.open("xb") as output, gzip.GzipFile(filename="", mode="wb", fileobj=output, mtime=0) as encoded:
         with tarfile.open(fileobj=encoded, mode="w|", format=tarfile.PAX_FORMAT) as pack:
             for name, data in sorted(files.items()):
                 member = tarfile.TarInfo(name)
