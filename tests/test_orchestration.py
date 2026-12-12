@@ -207,3 +207,18 @@ def test_timeout_and_cancellation_release_runtime(tmp_path, status):
                                budget(1, stop), log, receipt):
                 pytest.fail("Sleeping process reached inference")
     assert receipt["unloaded"] and not Path("/proc", marker.read_text()).exists()
+
+
+def test_managed_cuda_loader_does_not_inherit_library_path(tmp_path, monkeypatch):
+    from rtl_engine.local_model import library_directory, runtime_environment
+
+    libraries = tmp_path / ".tools" / "cuda" / "libs"
+    libraries.mkdir(parents=True)
+    monkeypatch.setattr("rtl_engine.local_model.PROJECT", tmp_path)
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/unverified")
+    locked = {"runtime": {"libraries": {"root": ".tools/cuda", "search": "libs"}}}
+    assert runtime_environment(library_directory(locked))["LD_LIBRARY_PATH"] == str(libraries)
+    assert "LD_LIBRARY_PATH" not in runtime_environment()
+    locked["runtime"]["libraries"]["search"] = "../"
+    with pytest.raises(ValueError, match="search directory"):
+        library_directory(locked)

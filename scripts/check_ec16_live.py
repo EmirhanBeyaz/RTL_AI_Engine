@@ -116,12 +116,17 @@ def probe(output, lock, device):
             "native_log": str(target), "native_log_sha256": sha256(target)}
 
 
-def launch(root, resume_api=False):
+def launch(root, resume_api=False, *, configure_gpu=None, retry_hybrid=False):
     output = root / "live"
     if resume_api:
         results = json.loads((root / "live-evidence.json").read_text())["arms"]
         if set(results) != set("ABCDEF"):
             raise ValueError("Resume requires all frozen arms to have completed")
+    elif configure_gpu is not None:
+        output.mkdir(parents=True)
+        configure_gpu(output)
+        machine = hardware()
+        results = {}
     else:
         output.mkdir(parents=True)
         lock = configure(output)
@@ -209,6 +214,9 @@ def launch(root, resume_api=False):
                     time.sleep(0.1)
             else:
                 raise RuntimeError("EC-16 API did not start")
+            if retry_hybrid:
+                save_json(root / "gpu-hybrid-two-call.json", job("D2", choice="gpu_cpu_deterministic"))
+                return
             health = {p: call("/v1/provider-health", {"profile": "B", "provider": p}) for p in ("cpu", "gpu")}
             negative = {"anonymous": call("/v1/providers", auth=False)[0],
                         "unknown_deployment": call("/v1/jobs", {"profile": "B", "operation": "optimize", "model_provider": "arbitrary"})[0],
@@ -231,8 +239,10 @@ def launch(root, resume_api=False):
                          "different_job": call("/v1/jobs/" + results["A"]["id"] + replay_path)[0],
                          "anonymous": call("/v1/jobs/" + results["F"]["id"] + replay_path, auth=False)[0]}
             assert isolation == {"owner": 200, "different_job": 404, "anonymous": 401}
-            cancelled = job("B", cancel=True)
+            cancelled = job("B", choice="gpu" if configure_gpu is not None else None, cancel=True)
             assert cancelled["status"] == "CANCELLED"
+            if configure_gpu is not None:
+                save_json(root / "resource-fallback.json", job("D", choice="budget_to_cpu"))
             save_json(root / "api-acceptance.json", {"status": "PASS", "catalog": catalog, "health": health,
                          "negative": negative, "artifact_isolation": isolation, "cancellation": cancelled,
                          "job_ids": {a: r.get("id") for a, r in results.items()}})

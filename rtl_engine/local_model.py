@@ -80,8 +80,24 @@ def validate_model_assets(lock):
             raise ValueError("Local model or runtime package differs from the pinned digest")
     location = pinned_file(runtime["server"]).parent.parent
     server_member = Path(runtime["server"]).relative_to(location.relative_to(PROJECT)).as_posix()
-    checked_server = False
-    with tarfile.open(pinned_file(runtime["archive"]), "r:gz") as archive:
+    checked_server = validate_runtime_archive(runtime, location, server_member)
+    if not checked_server:
+        raise ValueError("Pinned archive does not contain the selected executable")
+    if libraries := runtime.get("libraries"):
+        directory = library_directory(lock, search=False)
+        expected = validate_runtime_archive(libraries, directory)
+        actual = {path.relative_to(directory).as_posix() for path in directory.rglob("*")
+                  if path.is_file() or path.is_symlink()}
+        if expected != actual:
+            raise ValueError("Installed CUDA library directory differs from the pinned archive")
+
+
+def validate_runtime_archive(package, location, executable=None):
+    archive_path = pinned_file(package["archive"])
+    if executable is None and sha256(archive_path) != package["sha256"]:
+        raise ValueError("CUDA library package differs from the pinned digest")
+    verified = set()
+    with tarfile.open(archive_path, "r:gz") as archive:
         for member in archive:
             local = location / member.name
             if not local.resolve().is_relative_to(location):
@@ -90,11 +106,32 @@ def validate_model_assets(lock):
                 with archive.extractfile(member) as data:
                     if sha256(local) != hashlib.file_digest(data, "sha256").hexdigest():
                         raise ValueError("Installed runtime differs from the pinned archive")
-                checked_server |= member.name == server_member
-            elif member.issym() and (not local.is_symlink() or os.readlink(local) != member.linkname):
-                raise ValueError("Installed runtime link differs from the pinned archive")
-    if not checked_server:
-        raise ValueError("Pinned archive does not contain the selected executable")
+                verified.add(member.name)
+            elif member.issym():
+                if not local.is_symlink() or os.readlink(local) != member.linkname:
+                    raise ValueError("Installed runtime link differs from the pinned archive")
+                verified.add(member.name)
+    return executable in verified if executable else verified
+
+
+def library_directory(lock, *, search=True):
+    libraries = lock["runtime"].get("libraries")
+    if libraries is None:
+        return None
+    path = (PROJECT / libraries["root"]).resolve(strict=True)
+    if not path.is_relative_to(PROJECT / ".tools") or not path.is_dir() or ":" in str(path):
+        raise ValueError("Managed runtime libraries must be inside the project's .tools directory")
+    target = (path / libraries.get("search", ".")).resolve(strict=True) if search else path
+    if not target.is_relative_to(path) or not target.is_dir() or ":" in str(target):
+        raise ValueError("Invalid managed library search directory")
+    return target
+
+
+def runtime_environment(libraries=None):
+    env = {name: os.environ[name] for name in ("PATH", "LANG", "LC_ALL") if name in os.environ}
+    if libraries is not None:
+        env["LD_LIBRARY_PATH"] = str(libraries)
+    return env
 
 
 def local_port():
@@ -163,10 +200,10 @@ def native_offload(log):
 
 
 @contextmanager
-def llama_process(command, budget, log, receipt, *, ram_limit=None, vram_limit=None):
+def llama_process(command, budget, log, receipt, *, ram_limit=None, vram_limit=None, libraries=None):
     port = int(command[command.index("--port") + 1])
     started = time.monotonic()
-    env = {name: os.environ[name] for name in ("PATH", "LANG", "LC_ALL") if name in os.environ}
+    env = runtime_environment(libraries)
     process = subprocess.Popen(command, stdout=log, stderr=log, start_new_session=True, env=env)
     gpu = command[command.index("--n-gpu-layers") + 1] != "0"
     stopping = Event()
@@ -256,6 +293,11 @@ def llama_process(command, budget, log, receipt, *, ram_limit=None, vram_limit=N
         receipt["unload_seconds"] = round(time.monotonic() - unload_start, 6)
         if gpu:
             remaining = gpu_process_vram(process.pid)
+            for _ in range(3):
+                if remaining == 0:
+                    break
+                time.sleep(0.1)
+                remaining = gpu_process_vram(process.pid)
             receipt["post_exit_process_vram_bytes"] = remaining
             receipt["vram_release_observed"] = None if remaining is None else remaining == 0
 
@@ -321,7 +363,8 @@ class ManagedLlama:
             if self.device == "gpu":
                 try:
                     devices = subprocess.run([pinned_file(self.lock["runtime"]["server"]), "--list-devices"],
-                                             capture_output=True, text=True, timeout=min(2, budget.check()))
+                                             capture_output=True, text=True, timeout=min(5, budget.check()),
+                                             env=runtime_environment(library_directory(self.lock)))
                 except subprocess.TimeoutExpired as error:
                     raise ProviderError("GPU_UNAVAILABLE") from error
                 if devices.returncode or not re.search(r"\bCUDA\d+\s*:", devices.stdout + devices.stderr):
@@ -330,10 +373,11 @@ class ManagedLlama:
             command = llama_command(self.lock, port, self.context, self.threads, self.device, self.gpu_layers)
             with tempfile.TemporaryFile() as log, llama_process(command, budget, log, self.resource_receipt,
                                                                 ram_limit=status["effective_limits"]["max_ram_bytes"],
-                                                                vram_limit=status["effective_limits"]["max_vram_bytes"]):
+                                                                vram_limit=status["effective_limits"]["max_vram_bytes"],
+                                                                libraries=library_directory(self.lock)):
                 delegate = ChatProvider(self.identity.model, Location.LOCAL, port=port, proposal_format=self.proposal_format)
                 result = getattr(delegate, action)(*args, budget)
-            if self.device == "gpu" and self.resource_receipt.get("vram_release_observed") is False:
+            if self.device == "gpu" and self.resource_receipt.get("vram_release_observed") is not True:
                 raise ProviderError("GPU_RESOURCE_RELEASE_UNVERIFIED")
             return result
 
