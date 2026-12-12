@@ -115,6 +115,8 @@ class JobHandler(BaseHTTPRequestHandler):
                 (url.query and (self.command != "GET" or url.path not in {"/v1/jobs", "/v1/instance-catalog"}))):
             raise RequestError(400, "INVALID_REQUEST_TARGET")
         queue = self.server.queue
+        if url.path == "/v1/health" and self.command == "GET":
+            return self.send_json(200, {"status": "PASS", "scope": "api_ready", "queue_capacity": queue.capacity})
         if url.path == "/v1/providers" and self.command == "GET":
             return self.send_json(200, {"schema_version": 1, "profiles": self.server.engine.provider_catalog()})
         if url.path == "/v1/provider-health" and self.command == "POST":
@@ -235,9 +237,12 @@ def create_server(port, token, engine, queue, *, workbench=False):
     return server
 
 
-def serve(profiles_path, state_root, db, port, *, workbench=False, timing_report=None, instance_report=None, physical_report=None):
+def serve(profiles_path, state_root, db, port, *, workbench=False, timing_report=None, instance_report=None,
+          physical_report=None, queue_capacity=32):
     if not 1 <= port <= 65535:
         raise ValueError("API port must be in [1, 65535]")
+    if type(queue_capacity) is not int or not 1 <= queue_capacity <= 256:
+        raise ValueError("Queue capacity must be in [1, 256]")
     token = os.environ.get("RTL_ENGINE_API_TOKEN")
     profiles = load_job_profiles(profiles_path)
     engine = JobEngine(profiles, ExperimentStore(db))
@@ -275,7 +280,7 @@ def serve(profiles_path, state_root, db, port, *, workbench=False, timing_report
             server.instance_catalog = catalog
         previous = {sig: signal.signal(sig, stop) for sig in (signal.SIGINT, signal.SIGTERM)}
         try:
-            server.queue = JobQueue(state_root, engine.execute)
+            server.queue = JobQueue(state_root, engine.execute, capacity=queue_capacity)
             server.timeout = 0.25
             print(f"EDA API listening on http://127.0.0.1:{server.server_port}", flush=True)
             if workbench:

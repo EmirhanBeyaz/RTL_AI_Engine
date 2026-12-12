@@ -73,6 +73,7 @@ def main(argv=None):
     service.add_argument("--profiles", required=True, type=Path)
     service.add_argument("--state-root", type=Path, default=PROJECT / "artifacts/api")
     service.add_argument("--port", type=int, default=8765)
+    service.add_argument("--queue-capacity", type=int, default=32)
     service.add_argument("--workbench", action="store_true", help="Serve the local graphical workbench")
     service.add_argument("--physical-report", type=Path, help="Serve a bound post-route measurement report")
     service.add_argument("--instance-report", type=Path, help="Serve a frozen instance catalog and authenticated impact previews")
@@ -127,7 +128,7 @@ def main(argv=None):
             from .job_api import serve
             return serve(args.profiles, args.state_root, args.db, args.port, workbench=args.workbench,
                          timing_report=args.timing_report, instance_report=args.instance_report,
-                         physical_report=args.physical_report)
+                         physical_report=args.physical_report, queue_capacity=args.queue_capacity)
         if args.command == "inspect-design":
             from .design_inspection import inspect_design
             result = inspect_design(load_config(args.config, allow_empty_candidates=True), args.output_root,

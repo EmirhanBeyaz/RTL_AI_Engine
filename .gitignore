@@ -9,6 +9,7 @@ __pycache__/
 *.pyc
 .env
 .env.*
+api.token
 *.sqlite3*
 *.gguf
 /*.pem
