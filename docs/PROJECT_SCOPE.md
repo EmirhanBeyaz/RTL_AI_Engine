@@ -74,6 +74,9 @@ Faz D backend API, asenkron iş kuyruğu, iptal, native sonuç ve RTL farkı/VCD
 
 12 Aralık UI-01. EC geliştirme serisi kapandı. Mevcut Stitch Workbench, akademik demo backend’inin native amaç, instance scope, model çağrısı, ölçüm, proof, dosya, export ve iş kontrolü sözleşmelerine bağlandı. A–I gerçek tarayıcı kabulü, 22 rota ve mobil klavye kontrolü tamamlandı. Genel tarayıcı upload/RTL düzenleme, ayrı araştırma çalıştırma ve canlı uzak/üretim kabulü önceki sınırlarında. EC-18 arşivi değişmedi. [Frontend kabulü](UI01_FRONTEND_INTEGRATION.md) · [Rota kapsamı](UI01_ROUTE_API_COVERAGE.md).
 
+
+12 Aralık UI-02. Tek operatörlü Workbench, yerel kombinasyonel kullanıcı RTL’inin dosya veya ZIP ile kaydını, kaynak/config hash’li revizyonu, native hiyerarşi ve tip denetimli optimizasyonu, doğrulanmış seçimin export’unu destekler. RTL Editor salt okunur. Algorithm Registry mevcut dönüşüm ailelerini, Research Lab yayınlanmış tarihsel kanıtı gösterir. Akademik demo ve bu sınırlı ürün kapsamı ayrı kabul edilir. Çekirdek ve fiziksel teknik borç, canlı uzak kabulü ve araştırma yönteminin seçimi açık. [UI-02 kabulü](UI02_FINAL_PRODUCT_ACCEPTANCE.md) · [Import sınırları](UI02_IMPORT_AND_SECURITY.md).
+
 ## 1. Ürün amacı ve mimari sınır
 
 RTL AI Engine, gerçek dijital donanım ve işlemci IP projelerini analiz eden, optimizasyon bölgeleri belirleyen, aday tasarım üreten ve bunları formel doğrulama/ölçümden geçiren genel bir EDA araştırma platformudur. RISC-V, ilk gerçek test platformudur; çekirdek altyapının zorunlu ISA'sı değildir.
