@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 from .instance_optimization import SCHEMA as INSTANCE_SCHEMA, preview as instance_preview
 from .experiment_store import ExperimentStore
 from .eda_runner import PROJECT
-from .job_queue import JobQueue, QueueFull
+from .job_queue import JobConflict, JobQueue, QueueFull
 from .job_service import JobEngine, load_job_profiles, read_artifact
 from .timing_paths import validate_report
 from .physical_route import validate_physical_report
@@ -97,7 +97,9 @@ class JobHandler(BaseHTTPRequestHandler):
             content = read_artifact(root, item)
         except (OSError, ValueError) as error:
             raise RequestError(409, "ARTIFACT_INTEGRITY_ERROR") from error
-        self.send_payload(200, content, "application/json" if artifact_id is None else "text/plain; charset=utf-8")
+        mime = ("application/zip" if artifact_id in {"design-export", "verified-candidate-export"} else
+                "application/json" if artifact_id in (None, "instance-impact") else "text/plain; charset=utf-8")
+        self.send_payload(200, content, mime)
 
     def route(self):
         if self.command == "GET" and getattr(self.server, "workbench", False):
@@ -109,7 +111,8 @@ class JobHandler(BaseHTTPRequestHandler):
                                   "text/javascript" if match[1] == "js" else "text/css")
         self.authenticate()
         url = urlsplit(self.path)
-        if url.scheme or url.netloc or url.fragment or (url.query and (url.path, self.command) != ("/v1/jobs", "GET")):
+        if (url.scheme or url.netloc or url.fragment or
+                (url.query and (self.command != "GET" or url.path not in {"/v1/jobs", "/v1/instance-catalog"}))):
             raise RequestError(400, "INVALID_REQUEST_TARGET")
         queue = self.server.queue
         if url.path == "/v1/providers" and self.command == "GET":
@@ -127,6 +130,23 @@ class JobHandler(BaseHTTPRequestHandler):
                 raise RequestError(404, "PHYSICAL_EVALUATION_UNAVAILABLE")
             return self.send_payload(200, report)
         if url.path in {"/v1/instance-catalog", "/v1/instance-impact"}:
+            if url.path == "/v1/instance-catalog" and self.command == "GET" and url.query:
+                query = parse_qs(url.query, max_num_fields=1)
+                if set(query) != {"profile"}:
+                    raise RequestError(400, "INVALID_INSTANCE_PROFILE")
+                try:
+                    result = self.server.engine.instance_catalog(query["profile"][0])
+                except ValueError as error:
+                    raise RequestError(400, str(error)) from None
+                return self.send_json(200, result)
+            if url.path == "/v1/instance-impact" and self.command == "POST":
+                body = self.body()
+                if isinstance(body, dict) and set(body) == {"profile", "request"} and isinstance(body["profile"], str):
+                    try:
+                        _, plan = self.server.engine.instance_preview(body["profile"], body["request"])
+                    except ValueError as error:
+                        raise RequestError(400, str(error)) from None
+                    return self.send_json(200, plan)
             catalog = getattr(self.server, "instance_catalog", None)
             if catalog is None:
                 raise RequestError(404, "INSTANCE_ANALYSIS_UNAVAILABLE")
@@ -134,7 +154,7 @@ class JobHandler(BaseHTTPRequestHandler):
                 return self.send_json(200, catalog)
             if url.path == "/v1/instance-impact" and self.command == "POST":
                 try:
-                    impact = instance_preview(catalog["hierarchy"], catalog["operations"], self.body())
+                    impact = instance_preview(catalog["hierarchy"], catalog["operations"], body)
                 except ValueError as error:
                     raise RequestError(400, str(error)) from error
                 return self.send_json(200, impact)
@@ -148,7 +168,12 @@ class JobHandler(BaseHTTPRequestHandler):
                 request = self.server.engine.request(self.body())
             except ValueError as error:
                 raise RequestError(400, str(error)) from error
-            return self.send_json(202, queue.submit(request))
+            key = self.headers.get("Idempotency-Key")
+            retry = self.headers.get("Retry-Of")
+            if ((key is not None and not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", key))
+                    or (retry is not None and (key is None or not JOB_ID.fullmatch(retry)))):
+                raise RequestError(400, "INVALID_SUBMISSION_HEADERS")
+            return self.send_json(202, queue.submit(request, key=key, retry_of=retry) if key is not None else queue.submit(request))
         parts = url.path.split("/")
         if parts[:3] != ["", "v1", "jobs"] or len(parts) < 4 or not JOB_ID.fullmatch(parts[3]):
             raise RequestError(404, "ROUTE_NOT_FOUND")
@@ -161,6 +186,12 @@ class JobHandler(BaseHTTPRequestHandler):
         if self.command == "GET":
             job = queue.get(job_id)
             if not rest:
+                if job.get("operation") == "optimize_instance" and job.get("status") == "RUNNING":
+                    try:
+                        checkpoint = (queue.root / "jobs" / job_id / "progress.json").read_text()
+                        job["progress"] = json.loads(checkpoint)
+                    except (OSError, ValueError):
+                        pass
                 return self.send_json(200, job)
             if rest == ["result"]:
                 return self.download(job, None)
@@ -183,6 +214,8 @@ class JobHandler(BaseHTTPRequestHandler):
             self.send_json(error.status, {"error": str(error)})
         except QueueFull as error:
             self.send_json(429, {"error": str(error)})
+        except JobConflict as error:
+            self.send_json(409, {"error": str(error)})
         except KeyError:
             self.send_json(404, {"error": "JOB_NOT_FOUND"})
         except ValueError:

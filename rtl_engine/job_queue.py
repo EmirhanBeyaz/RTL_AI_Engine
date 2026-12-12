@@ -19,6 +19,10 @@ class QueueFull(RuntimeError):
     pass
 
 
+class JobConflict(RuntimeError):
+    pass
+
+
 class JobQueue:
     def __init__(self, root, execute, *, capacity=32):
         self.root = Path(root).resolve()
@@ -37,6 +41,9 @@ class JobQueue:
                     seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, body TEXT NOT NULL,
                     status TEXT NOT NULL, created_utc TEXT NOT NULL, started_utc TEXT, finished_utc TEXT,
                     outcome TEXT, error_code TEXT)""")
+                db.execute("""CREATE TABLE IF NOT EXISTS submissions (
+                    key TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id),
+                    retry_of TEXT UNIQUE REFERENCES jobs(id))""")
                 db.execute("""UPDATE jobs SET status='INTERRUPTED', finished_utc=?, error_code='WORKER_RESTARTED'
                               WHERE status IN ('RUNNING','CANCELLING')""", (utc_now(),))
             self.thread = Thread(target=self._work, name="rtl-eda-worker")
@@ -64,17 +71,33 @@ class JobQueue:
                 "finished_utc": row["finished_utc"], "error_code": row["error_code"],
                 "outcome": json.loads(row["outcome"]) if row["outcome"] else None}
 
-    def submit(self, request):
+    def submit(self, request, *, key=None, retry_of=None):
         job_id = uuid4().hex
         with self.changed, closing(self.connect()) as db, db:
             if self.stopping:
                 raise QueueFull("WORKER_STOPPING")
             db.execute("BEGIN IMMEDIATE")
+            if key is not None:
+                existing = db.execute("""SELECT j.*, s.retry_of FROM submissions s JOIN jobs j ON j.id=s.job_id
+                                         WHERE s.key=?""", (key,)).fetchone()
+                if existing is not None:
+                    if json.loads(existing["body"]) != request or existing["retry_of"] != retry_of:
+                        raise JobConflict("IDEMPOTENCY_KEY_CONFLICT")
+                    return self._view(existing)
+            if retry_of is not None:
+                source = db.execute("SELECT status, body FROM jobs WHERE id=?", (retry_of,)).fetchone()
+                if (source is None or source["status"] not in {"FAILED", "TIMEOUT", "INTERRUPTED"}
+                        or json.loads(source["body"]) != request or db.execute(
+                            "SELECT 1 FROM submissions WHERE retry_of=? OR job_id=? AND retry_of IS NOT NULL",
+                            (retry_of, retry_of)).fetchone()):
+                    raise JobConflict("RETRY_UNAVAILABLE")
             count, = db.execute("SELECT count(*) FROM jobs WHERE status IN ('QUEUED','RUNNING','CANCELLING')").fetchone()
             if count >= self.capacity:
                 raise QueueFull("QUEUE_FULL")
             db.execute("INSERT INTO jobs(id,body,status,created_utc) VALUES(?,?,'QUEUED',?)",
                        (job_id, json.dumps(request), utc_now()))
+            if key is not None or retry_of is not None:
+                db.execute("INSERT INTO submissions VALUES(?,?,?)", (key or job_id, job_id, retry_of))
             result = self._view(db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
             self.changed.notify()
         return result
@@ -129,7 +152,7 @@ class JobQueue:
                 status, error_code = "FAILED", "ENGINE_EXCEPTION"
             with self.changed, closing(self.connect()) as db, db:
                 if cancel.is_set():
-                    status = "CANCELLED"
+                    status, outcome = "CANCELLED", None
                 db.execute("UPDATE jobs SET status=?, finished_utc=?, outcome=?, error_code=? WHERE id=?",
                            (status, utc_now(), json.dumps(outcome) if outcome is not None else None, error_code, job_id))
                 self.active_id = self.active_cancel = None

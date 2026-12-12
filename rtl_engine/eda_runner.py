@@ -70,9 +70,12 @@ class EDARunner:
                            self.config.timeout_seconds if timeout is None else timeout, env=self.env,
                            measure_resources=measure_resources or getattr(self.config, "measurement", None) is not None)
 
-    def parameters(self):
+    def parameters(self, snapshot=None):
         return "".join(f"chparam -set {name} {value} {self.config.top}\n"
-                       for name, value in sorted(self.config.parameters.items()))
+                       for name, value in sorted(self.parameters_for(snapshot).items()))
+
+    def parameters_for(self, snapshot):
+        return self.config.parameters
 
     def read_source(self, snapshot):
         includes = " ".join("-I" + p for p in snapshot.include_directories())
@@ -80,20 +83,21 @@ class EDARunner:
                            for key, value in sorted(snapshot.sources.defines.items()))
         files = " ".join(snapshot.compiled_files())
         if self.config.frontend == "slang":
-            parameters = " ".join(f"-G{key}={value}" for key, value in sorted(self.config.parameters.items()))
+            parameters = " ".join(f"-G{key}={value}" for key, value in sorted(self.parameters_for(snapshot).items()))
             return ("plugin -i slang\n"
                     f"read_slang --top {self.config.top} --keep-hierarchy --single-unit {parameters} {includes} {defines} {files}\n")
-        return f"read_verilog -sv {includes} {defines} {files}\n" + self.parameters()
+        return f"read_verilog -sv {includes} {defines} {files}\n" + self.parameters(snapshot)
 
     def check_top_parameters(self, snapshot):
         """Check Slang actually applied every override on lint-free import paths."""
-        if self.config.frontend != "slang" or not self.config.parameters:
+        parameters = self.parameters_for(snapshot)
+        if self.config.frontend != "slang" or not parameters:
             return {"status": "NOT_RUN"}
         output = "top-parameters.json"
         top = self.config.top
         args = ["slang", "--top", top, "--single-unit", "--ast-json", output,
                 "--ast-json-source-info", "--ast-json-scope", top]
-        args += [f"-G{name}={value}" for name, value in sorted(self.config.parameters.items())]
+        args += [f"-G{name}={value}" for name, value in sorted(parameters.items())]
         args += ["-I" + item for item in snapshot.include_directories()]
         args += ["-D" + name + ("=" + str(value) if value is not None else "")
                  for name, value in sorted(snapshot.sources.defines.items())]
@@ -107,7 +111,7 @@ class EDARunner:
         applied = {node["name"]: node.get("value") for node in ast["body"]["members"]
                    if node.get("kind") == "Parameter" and not node.get("isLocal")
                    and node.get("initializer", {}).get("source_file_start") == "<command-line>"}
-        missing = sorted(self.config.parameters.keys() - applied.keys())
+        missing = sorted(parameters.keys() - applied.keys())
         result.update(applied=applied, ast_sha256=sha256(native))
         if missing:
             result.update(status="ERROR", reason="Unapplied top parameter overrides: " + ", ".join(missing))
@@ -167,7 +171,7 @@ class EDARunner:
 
     def lint(self, name, snapshot):
         command = ["verilator", "--lint-only", "--top-module", self.config.top, "-Wall", "-Wno-fatal"]
-        command.extend(f"-G{key}={value}" for key, value in sorted(self.config.parameters.items()))
+        command.extend(f"-G{key}={value}" for key, value in sorted(self.parameters_for(snapshot).items()))
         command.extend("-I" + p for p in snapshot.include_directories())
         command.extend("-D" + key + ("=" + str(value) if value is not None else "")
                        for key, value in sorted(snapshot.sources.defines.items()))
@@ -188,7 +192,7 @@ class EDARunner:
         result = self.command(["yosys", "-Q", "-T", "-s", script.relative_to(self.directory)], f"trials/{name}/analysis.log")
         if result["status"] == "PASS":
             hierarchy = build_hierarchy(json.loads((self.directory / hierarchy_path).read_text()), self.config.top,
-                                        top_parameters=self.config.parameters)
+                                        top_parameters=self.parameters_for(snapshot))
             save_json(self.directory / f"trials/{name}/hierarchy.json", hierarchy)
             result["hierarchy"] = {"path": str(self.directory / f"trials/{name}/hierarchy.json"),
                                    "instance_count": hierarchy["instance_count"],

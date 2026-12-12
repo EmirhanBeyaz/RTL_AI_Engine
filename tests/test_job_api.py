@@ -312,3 +312,54 @@ def test_instance_impact_requires_token_and_rejects_shared_scope_leak():
     code, result = http(server, "POST", "/v1/instance-impact", query)
     assert code == 200 and result["direct"] == {"top/a": "assign"}
     assert result["protected"] == ["top/b"] and result["indirect"] == ["top"]
+
+
+def test_idempotency_and_single_retry_survive_restart(tmp_path):
+    from rtl_engine.job_queue import JobConflict
+
+    work = lambda *_: {"native_status": "ERROR"}
+    original = request("example")
+    queue = JobQueue(tmp_path, work)
+    try:
+        first = queue.submit(original, key="first")["id"]
+        assert queue.submit(original, key="first")["id"] == first
+        with pytest.raises(JobConflict, match="IDEMPOTENCY_KEY_CONFLICT"):
+            queue.submit(request("other"), key="first")
+        assert wait_job(queue, first)["status"] == "FAILED"
+        retry = queue.submit(original, key="retry", retry_of=first)["id"]
+        assert wait_job(queue, retry)["status"] == "FAILED"
+    finally:
+        queue.close()
+    queue = JobQueue(tmp_path, work)
+    try:
+        assert queue.submit(original, key="retry", retry_of=first)["id"] == retry
+        with pytest.raises(JobConflict, match="RETRY_UNAVAILABLE"):
+            queue.submit(original, key="another", retry_of=first)
+        with pytest.raises(JobConflict, match="RETRY_UNAVAILABLE"):
+            queue.submit(original, key="chained", retry_of=retry)
+    finally:
+        queue.close()
+
+
+def test_instance_bundle_rejects_changed_parameter_and_defines(tmp_path):
+    from dataclasses import replace
+    from rtl_engine.configuration import load_config
+    from rtl_engine.execution import sha256
+    from rtl_engine.experiment_manager import fingerprint
+    from rtl_engine.instance_job import read_bundle, reference_context
+    from rtl_engine.instance_optimization import SCHEMA
+
+    config = load_config(PROJECT / "configs/alu4_ppa_validation.json")
+    reference = {"modules": {}}
+    ledger = {m.relative_path: sha256(m.path) for m in config.reference.members}
+    bundle = {"schema": SCHEMA, "reference": reference, "parameters": config.parameters,
+              "reference_context_sha256": reference_context(config),
+              "catalog": {"schema": SCHEMA, "top": config.top, "design_sha256": fingerprint(reference), "sources": ledger},
+              "operations": {"approved": {}}, "variants": {"approved": {}}}
+    path = tmp_path / "bundle.json"
+    path.write_text(json.dumps(bundle))
+    assert read_bundle(path, config)["catalog"]["sources"] == ledger
+    with pytest.raises(ValueError, match="INVALID_INSTANCE_BUNDLE"):
+        read_bundle(path, replace(config, parameters={"WIDTH": 9}))
+    with pytest.raises(ValueError, match="INVALID_INSTANCE_BUNDLE"):
+        read_bundle(path, replace(config, reference=replace(config.reference, defines={"CHANGED": None})))

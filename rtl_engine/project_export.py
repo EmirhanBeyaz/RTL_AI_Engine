@@ -33,7 +33,7 @@ def export_project(config, source_set, destination):
     return evidence
 
 
-def verify_export(destination, output):
+def verify_export(destination, output, *, env=None):
     """Re-import only the exported files, independent of the source repository."""
     destination = Path(destination).resolve()
     binding = json.loads((destination / "export-binding.json").read_text())
@@ -48,7 +48,7 @@ def verify_export(destination, output):
     snapshot = create_snapshot(config.reference, output, "reference")
     if snapshot.digest != binding["snapshot_sha256"]:
         raise ValueError("Export snapshot digest differs")
-    job = EDARunner(config, output)
+    job = EDARunner(config, output, env=env)
     script = output / "elaborate.ys"
     script.write_text(job.read_source(snapshot) + f"hierarchy -check -top {config.top}\nproc\ncheck -assert\nwrite_json elaborated.json\n")
     elaboration = job.command(["yosys", "-Q", "-T", "-s", script.name], "elaborate.log", measure_resources=True)

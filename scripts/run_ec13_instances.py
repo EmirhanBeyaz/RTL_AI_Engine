@@ -43,7 +43,7 @@ def bound_hierarchy(folder, top):
     return raw, catalog, regions
 
 
-def materialize(root, candidate_folder):
+def instance_bundle(root, candidate_folder):
     multi, leaf = root / "multifile", root / "leaf"
     old_config = read(root / "manifests/multifile.json")
     top = old_config["top"]
@@ -81,6 +81,19 @@ def materialize(root, candidate_folder):
         replacements[path] = {"definition": item["definition"], "parameters": item["parameters"],
                               "source_sha256": item["sha256"], "body": new["modules"][item["elaborated_module"]]}
     save_json(candidate_folder / "instance-catalog.json", {"catalog": catalog, "selected": selected, "operations": operations})
+    from rtl_engine.instance_job import reference_context
+    bundle = {"schema": catalog["schema"], "reference": old, "catalog": catalog, "operations": operations,
+              "variants": {operation: replacements}, "parameters": old_config["parameters"],
+              "reference_context_sha256": reference_context(config)}
+    return bundle, manifest, target, selected
+
+
+def materialize(root, candidate_folder):
+    bundle, manifest, target, selected = instance_bundle(root, candidate_folder)
+    catalog, operations = bundle["catalog"], bundle["operations"]
+    operation, = operations
+    facts = operations[operation]
+    top = catalog["top"]
     [first_lane, *_] = selected
     design_scope = {"kind": "entire-design", "id": top}
     specific_scope = {"kind": "single-instance", "id": first_lane}
@@ -91,7 +104,7 @@ def materialize(root, candidate_folder):
                                       "edits": [{"operation": operation, "scope": specific_scope, "policy": "instance-specific"}]}}
     impacts = {}
     for policy, request in requests.items():
-        native, impact = specialize(old, catalog, operations, {operation: replacements}, request)
+        native, impact = specialize(bundle["reference"], catalog, operations, bundle["variants"], request)
         folder = candidate_folder / policy
         folder.mkdir()
         save_json(folder / "specialized-native.json", native)

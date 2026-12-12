@@ -12,8 +12,9 @@ from .candidate_providers import FileProvider, ProviderError
 from .configuration import load_config, relative_path
 from .design_inspection import inspect_design
 from .eda_runner import tool_environment
-from .execution import ExecutionBudget, ExecutionStopped, execution_budget, sha256
+from .execution import DiskReserve, DiskReserveError, ExecutionBudget, ExecutionStopped, execution_budget, save_json, sha256
 from .experiment_manager import evaluate, fingerprint
+from .instance_job import bound_preview, read_bundle, run_instance_job
 from .model_routes import load_model_routes
 from .objectives import CONSTRAINTS, ObjectivePlan
 from .provider_policy import ProviderChain, capabilities
@@ -22,7 +23,7 @@ from .optimization import (
 )
 
 NAME = re.compile(r"[A-Za-z0-9_-]{1,80}")
-OPERATIONS = {"inspect", "evaluate", "optimize"}
+OPERATIONS = {"inspect", "evaluate", "optimize", "optimize_instance"}
 ARTIFACT_LIMIT = 16 * 1024 * 1024
 DIFF_INPUT_LIMIT = 128 * 1024
 STRATEGIES = {strategy.name: strategy for strategy in (IndependentProposals, RefineFromEvidence)}
@@ -46,6 +47,8 @@ class JobProfile:
     replay_control: str | None
     strategy: str
     allow_objective_override: bool
+    instance_bundle: Path | None = None
+    inspection_receipt: Path | None = None
 
     def unchanged(self):
         return all(path.is_file() and sha256(path) == digest for path, digest in self.inputs.items())
@@ -62,7 +65,7 @@ def _control_provider(config, target, name):
 def _profile(name, spec, base):
     fields = {"manifest", "model_routes", "target_file", "operations", "timeout_seconds",
               "max_candidates", "candidate_seconds", "objective", "max_area_um2", "replay_control", "strategy",
-              "objective_policy", "allow_objective_override", "max_eda_evaluations"}
+              "objective_policy", "allow_objective_override", "max_eda_evaluations", "instance_bundle", "inspection_receipt"}
     if not NAME.fullmatch(name) or not isinstance(spec, dict) or set(spec) - fields:
         raise ValueError("Invalid API profile name or fields")
     operations = spec.get("operations")
@@ -75,7 +78,36 @@ def _profile(name, spec, base):
     routes_path = (base / spec["model_routes"]).resolve(strict=True) if "model_routes" in spec else None
     paths = (manifest, routes_path) if routes_path else (manifest,)
     inputs = {path: sha256(path) for path in paths}
+    receipt = None
+    if "inspection_receipt" in spec:
+        locked = spec["inspection_receipt"]
+        if ("inspect" not in operations or not isinstance(locked, dict) or set(locked) != {"path", "sha256"}
+                or not isinstance(locked["path"], str)):
+            raise ValueError("Inspection receipt requires an operator-bound path and SHA")
+        receipt = (base / locked["path"]).resolve(strict=True)
+        if receipt.stat().st_size > 65536 or sha256(receipt) != locked["sha256"]:
+            raise ValueError("Inspection receipt differs from its digest")
+        inputs[receipt] = locked["sha256"]
     config = load_config(manifest, allow_empty_candidates="evaluate" not in operations)
+    if receipt:
+        source_hashes = {member.relative_path: sha256(member.path) for member in config.reference.members}
+        if json.loads(receipt.read_bytes()).get("source_sha256") != source_hashes:
+            raise ValueError("Inspection receipt refers to a different source snapshot")
+        inputs.update({member.path: source_hashes[member.relative_path] for member in config.reference.members})
+    instance_bundle = None
+    if "optimize_instance" in operations:
+        if (not isinstance(spec.get("instance_bundle"), str) or not config.measurement
+                or "objective_policy" not in spec or "optimize" in operations):
+            raise ValueError("Instance optimization needs a bound bundle and objective profile")
+        instance_bundle = (base / spec["instance_bundle"]).resolve(strict=True)
+        inputs[instance_bundle] = sha256(instance_bundle)
+        read_bundle(instance_bundle, config)
+        for member in config.reference.members:
+            inputs[member.path] = sha256(member.path)
+        for file in (config.measurement.technology_path, config.measurement.liberty, config.measurement.sdc):
+            inputs[file] = sha256(file)
+    elif "instance_bundle" in spec:
+        raise ValueError("Instance bundle requires the optimize_instance operation")
     target = relative_path(spec["target_file"], "target_file") if "target_file" in spec else None
     if target is not None and target not in config.reference.files:
         raise ValueError("API profile target must be a compiled reference file")
@@ -137,7 +169,7 @@ def _profile(name, spec, base):
         raise ValueError("Invalid API profile objective")
     allow_override = spec.get("allow_objective_override", False)
     if type(allow_override) is not bool or (set(spec) & {"objective_policy", "allow_objective_override", "max_eda_evaluations"}
-                                          and "optimize" not in operations):
+                                          and not set(operations) & {"optimize", "optimize_instance"}):
         raise ValueError("Objective options require an optimize profile")
     if "objective_policy" in spec:
         if set(spec) & {"objective", "max_area_um2"}:
@@ -148,7 +180,7 @@ def _profile(name, spec, base):
         policy = ConstrainedMinimum(ARRIVAL if objective == "timing" else AREA, spec.get("max_area_um2"))
     identity = fingerprint({"spec": spec, "inputs": {str(path): digest for path, digest in inputs.items()}})
     profile = JobProfile(name, manifest, routes_path, target, tuple(operations), limits, policy, inputs,
-                         identity, remote, config.top, config.parameters, routing, control, strategy, allow_override)
+                         identity, remote, config.top, config.parameters, routing, control, strategy, allow_override, instance_bundle, receipt)
     if not profile.unchanged():
         raise ValueError("API profile changed during startup")
     return profile
@@ -244,6 +276,13 @@ def _outcome(report, root):
         if NAME.fullmatch(label):
             add(f"{label}.regions", binding["path"], binding["sha256"])
     add("elaboration", report.get("elaboration", {}).get("log"))
+    if report.get("kind") == "instance_optimization":
+        add("instance-impact", "instance-impact.json")
+        add("materialization-log", "materialize.log")
+        if export := report.get("export"):
+            add("design-export", export["path"], export["sha256"])
+        if alternative := report.get("candidate_export"):
+            add("verified-candidate-export", alternative["path"], alternative["sha256"])
     trials = report.get("trials", [])
     reference = next((trial for trial in trials if trial["name"] == "reference"), None)
     for trial in trials:
@@ -279,7 +318,8 @@ class JobEngine:
                  "optimization": {"policy": p.policy.describe(), "max_candidates": p.limits.candidates,
                                   "runtime_seconds": p.limits.runtime_seconds,
                                   "candidate_seconds": p.limits.candidate_seconds,
-                                  "candidate_source": ("replay_control" if p.replay_control else
+                                  "candidate_source": ("bound_native_operations" if p.instance_bundle else
+                                                       "replay_control" if p.replay_control else
                                                        "deterministic" if p.routing and
                                                        p.routing["roles"]["generate"]["provider"] == "deterministic_regions" else
                                                        "model_routes" if p.routing else "files"),
@@ -287,11 +327,12 @@ class JobEngine:
                                   "strategy": p.strategy,
                                   **({"allow_objective_override": True} if p.allow_objective_override else {}),
                                   **({"max_eda_evaluations": p.limits.eda_evaluations} if p.limits.eda_evaluations is not None else {})}
-                 if "optimize" in p.operations else None}
+                 if set(p.operations) & {"optimize", "optimize_instance"} else None}
                 for p in self.profiles.values()]
 
     def request(self, data):
-        fields = {"profile", "operation", "allow_remote_source", "objective_policy", "budget", "model_provider", "provider_budget"}
+        fields = {"profile", "operation", "allow_remote_source", "objective_policy", "budget", "model_provider", "provider_budget",
+                  "instance_request", "preview_sha256"}
         if (not isinstance(data, dict) or set(data) - fields or type(data.get("profile")) is not str
                 or type(data.get("operation")) is not str or type(data.get("allow_remote_source", False)) is not bool):
             raise ValueError("INVALID_JOB_REQUEST")
@@ -299,6 +340,12 @@ class JobEngine:
         operation = data["operation"]
         if profile is None or operation not in profile.operations:
             raise ValueError("UNAVAILABLE_PROFILE_OPERATION")
+        if operation == "optimize_instance":
+            _, impact = self.instance_preview(profile.name, data.get("instance_request"))
+            if data.get("preview_sha256") != impact["preview_sha256"]:
+                raise ValueError("STALE_INSTANCE_PREVIEW")
+        elif {"instance_request", "preview_sha256"} & data.keys():
+            raise ValueError("INVALID_INSTANCE_REQUEST")
         remote = operation == "optimize" and profile.remote
         selection = set(data) & {"model_provider", "provider_budget"}
         if selection:
@@ -320,8 +367,10 @@ class JobEngine:
         request = {"profile": profile.name, "profile_sha256": profile.digest,
                    "operation": operation, "allow_remote_source": remote}
         request.update({key: data[key] for key in selection})
+        if operation == "optimize_instance":
+            request.update(instance_request=data["instance_request"], preview_sha256=data["preview_sha256"])
         if (options := set(data) & {"objective_policy", "budget"}):
-            if operation != "optimize" or not profile.allow_objective_override:
+            if operation not in {"optimize", "optimize_instance"} or not profile.allow_objective_override:
                 raise ValueError("OBJECTIVE_OVERRIDE_UNAVAILABLE")
             try:
                 _job_optimization(profile, data)
@@ -330,10 +379,32 @@ class JobEngine:
             request.update({key: data[key] for key in options})
         return request
 
+    def _instance_inputs(self, name):
+        profile = self.profiles.get(name)
+        if profile is None or profile.instance_bundle is None:
+            raise ValueError("INSTANCE_PROFILE_UNAVAILABLE")
+        if not profile.unchanged():
+            raise ValueError("STALE_INSTANCE_SOURCE")
+        config = load_config(profile.manifest, allow_empty_candidates=True)
+        return profile, read_bundle(profile.instance_bundle, config)
+
+    def instance_catalog(self, name):
+        profile, bundle = self._instance_inputs(name)
+        return {"profile": name, "profile_sha256": profile.digest, "parameters": profile.parameters,
+                "hierarchy": bundle["catalog"], "operations": bundle["operations"]}
+
+    def instance_preview(self, name, request):
+        profile, bundle = self._instance_inputs(name)
+        return bundle, bound_preview(profile, bundle, request)
+
     def execute(self, request, root, cancel):
         profile = self.profiles.get(request["profile"])
         if profile is None or profile.digest != request["profile_sha256"] or not profile.unchanged():
             return {"native_status": "NOT_RUN", "error_code": "PROFILE_CHANGED"}
+        try:
+            DiskReserve(root).check()
+        except DiskReserveError:
+            return {"native_status": "NOT_RUN", "error_code": "INSUFFICIENT_DISK"}
         config = load_config(profile.manifest, allow_empty_candidates=request["operation"] != "evaluate")
         operation = request["operation"]
         budget = ExecutionBudget(time.monotonic() + profile.limits.runtime_seconds, cancel)
@@ -342,7 +413,14 @@ class JobEngine:
         env["HOME"] = str(root)
         with execution_budget(budget):
             budget.check()
-            if operation == "optimize":
+            if operation == "optimize_instance":
+                bundle, impact = self.instance_preview(profile.name, request["instance_request"])
+                if impact["preview_sha256"] != request["preview_sha256"]:
+                    return {"native_status": "NOT_RUN", "error_code": "STALE_INSTANCE_PREVIEW"}
+                policy, limits = _job_optimization(profile, request)
+                report = run_instance_job(config, policy, limits, bundle, impact, request["instance_request"],
+                                          self.store, root, budget, env, profile.unchanged)
+            elif operation == "optimize":
                 policy, limits = _job_optimization(profile, request)
                 routes = None
                 if profile.routes_path:
@@ -362,6 +440,14 @@ class JobEngine:
                 return {"native_status": "NOT_RUN", "error_code": "PROFILE_CHANGED"}
             elif operation == "inspect":
                 report = inspect_design(config, output, target_file=profile.target, env=env)
+                if profile.inspection_receipt and report["status"] == "PASS":
+                    raw = profile.inspection_receipt.read_bytes()
+                    if not profile.unchanged() or hashlib.sha256(raw).hexdigest() != profile.inputs[profile.inspection_receipt]:
+                        return {"native_status": "NOT_RUN", "error_code": "PROFILE_CHANGED"}
+                    report["recorded_evidence"] = {"origin": "operator_bound_previous_run",
+                                                   "sha256": profile.inputs[profile.inspection_receipt],
+                                                   "receipt": json.loads(raw)}
+                    save_json(Path(report["result_path"]), report)
             else:
                 report = evaluate(config, self.store, output, env=env)
         return _outcome(report, root.resolve())
@@ -369,6 +455,12 @@ class JobEngine:
     def provider_catalog(self):
         rows = []
         for profile in self.profiles.values():
+            if profile.instance_bundle:
+                rows.append({"profile": profile.name, "profile_sha256": profile.digest, "schema_version": 2,
+                             "mode": "LOCAL", "roles": {"generate": {"provider": "bound_native_operations",
+                                         "location": "LOCAL", "model": None}},
+                             "orchestration": {"mode": "deterministic_only", "task_order": ["generate"]}})
+                continue
             if "optimize" not in profile.operations:
                 continue
             description = profile.routing or {"schema_version": 1, "mode": "LOCAL", "roles": {"generate": capabilities(FileProvider(()))}}
