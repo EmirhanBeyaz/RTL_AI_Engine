@@ -3,6 +3,7 @@ import { badge, button, h, link } from "./components.js";
 import { live, pickedTrial } from "./model.js";
 import { groups, href, parseRoute } from "./navigation.js";
 import { inspector, workspace } from "./views.js";
+import { importPayload } from "./projects.js";
 import { isRemote, jobSettings } from "./integration.js";
 
 const els = Object.fromEntries(["topbar", "layout", "navigation", "workspace", "inspector", "statusbar", "announcement"]
@@ -11,7 +12,7 @@ const state = {
   route: parseRoute(location.hash), profiles: [], jobs: [], selectedJob: null, profileName: null, operation: null,
   connected: false, consent: false, error: null, connectBusy: false, submitBusy: false, cancelBusy: false,
   result: null, resultError: null, resultLoading: false, resultKey: null, asset: null,
-  nativeArtifact: null,
+  nativeArtifact: null, importDraft: {}, importState: null,
   draft: {}, remoteData: {}, instanceDraft: {}, instancePreview: null, retryBusy: false,
   compact: false, hideInspector: false,
   inspectorWidth: 294,
@@ -31,6 +32,12 @@ const actions = {
     if (redraw) render();
   },
   read: readIntegration, impact: previewImpact,
+  importProject: registerProject,
+  importField: (name, value, redraw = false) => {
+    state.importDraft[name] = value;
+    if (redraw) render();
+  },
+  openProject,
   invalidImpact: key => {
     state.instancePreview = { key, error: new ApiError(0, "CHOOSE_INSTANCE_TARGET") };
     render();
@@ -69,7 +76,7 @@ function render() {
     link(h("span", { class: "brand" }, h("span", { class: "brand-mark", "aria-hidden": "true" }, "▥"),
       h("strong", null, "RTL AI Engine")), href("studio", ctx.route.job, ctx.route.trial)),
     h("span", { class: "context-divider" }),
-    h("span", { class: "header-context mono" }, ctx.job?.profile ?? ctx.profile?.name ?? "Local workbench"),
+    h("span", { class: "header-context mono" }, ctx.job?.profile ?? ctx.profile?.display_name ?? ctx.profile?.name ?? "Local workbench"),
     h("div", { class: "top-actions" },
       h("span", { class: `connection ${ctx.connected && !ctx.error ? "online" : ""}` },
         ctx.connected ? ctx.error ? "Attention required" : "Engine connected" : "Engine disconnected"),
@@ -142,7 +149,7 @@ function disconnect(error = null) {
   submissionKeys.clear();
   Object.assign(state, { connected: false, profiles: [], jobs: [], selectedJob: null, error,
     connectBusy: false, submitBusy: false, cancelBusy: false, consent: false, retryBusy: false,
-    draft: {}, remoteData: {}, instanceDraft: {}, instancePreview: null });
+    draft: {}, remoteData: {}, instanceDraft: {}, instancePreview: null, importDraft: {}, importState: null });
   resetResult();
   render();
 }
@@ -326,6 +333,56 @@ async function retry(id) {
   }
 }
 
+async function openProject(profile, operation) {
+  const current = session;
+  try {
+    if (!state.profiles.some(row => row.name === profile)) {
+      const profiles = await api.profiles();
+      if (current !== session) return;
+      state.profiles = profiles;
+    }
+    if (!state.profiles.some(row => row.name === profile)) throw new ApiError(0, "PROJECT_INTEGRITY_ERROR");
+    selectProfile(profile);
+    selectOperation(operation);
+    navigate("studio");
+  } catch (error) {
+    if (current === session) {
+      state.error = error;
+      render();
+    }
+  }
+}
+
+async function registerProject() {
+  if (!state.connected || state.importState?.busy) return;
+  const current = session;
+  const pending = state.importState = { busy: true };
+  const draft = { ...state.importDraft };
+  render();
+  try {
+    let payload;
+    try {
+      payload = await importPayload(draft);
+    } catch (error) {
+      pending.error = { message: error.message, local: true };
+      return;
+    }
+    if (current !== session) return;
+    pending.project = await api.importProject(payload);
+    const profiles = await api.profiles();
+    if (current === session) {
+      state.profiles = profiles;
+      state.importDraft = {};
+      delete state.remoteData.projects;
+    }
+  } catch (error) {
+    pending.error = error;
+  } finally {
+    pending.busy = false;
+    if (current === session) render();
+  }
+}
+
 async function readIntegration(kind, profile = null, provider = null) {
   const key = kind === "catalog" ? (profile ? "catalog:" + profile : "history-catalog") :
     kind === "provider-health" ? `provider-health:${profile}:${provider ?? ""}` : kind;
@@ -339,7 +396,8 @@ async function readIntegration(kind, profile = null, provider = null) {
     pending.value = kind === "catalog" ? await api.catalog(profile) :
       kind === "provider-health" ? await api.providerHealth(profile, provider) :
       kind === "environment" ? await api.environment() :
-      kind === "providers" ? await api.providers() : await api.report(kind);
+      kind === "providers" ? await api.providers() :
+      ["projects", "algorithms", "research-evidence"].includes(kind) ? await api.projectResource(kind) : await api.report(kind);
   } catch (error) {
     pending.error = error;
   } finally {

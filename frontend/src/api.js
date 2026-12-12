@@ -11,10 +11,11 @@ const operations = new Set(["inspect", "evaluate", "optimize", "optimize_instanc
 export const artifactId = value => typeof value === "string" && /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(value);
 
 export class ApiError extends Error {
-  constructor(status, code) {
+  constructor(status, code, detail) {
     super(code);
     this.status = status;
     this.code = code;
+    this.detail = detail;
   }
 }
 
@@ -77,7 +78,8 @@ export function createApi(onUnauthorized, fetcher = fetch) {
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       if (response.status === 401 && generation === authorization) onUnauthorized();
-      throw new ApiError(response.status, typeof data.error === "string" ? data.error : "HTTP_ERROR");
+      throw new ApiError(response.status, typeof data.error === "string" ? data.error : "HTTP_ERROR",
+        typeof data.detail === "string" ? data.detail : undefined);
     }
     if (raw) return new Uint8Array(await response.arrayBuffer());
     return response.json().catch(() => { throw new ApiError(0, "INVALID_API_RESPONSE"); });
@@ -114,6 +116,16 @@ export function createApi(onUnauthorized, fetcher = fetch) {
       return decodeJob(await request(`${jobPath(id)}/retry`, "POST", undefined, false, {
         "Idempotency-Key": key, ...(remote ? { "Allow-Remote-Source": "true" } : {}),
       }));
+    },
+    async projectResource(kind) {
+      requireShape(["projects", "algorithms", "research-evidence"].includes(kind));
+      return request(kind);
+    },
+    async importProject(body) {
+      const data = await request("projects", "POST", body);
+      requireShape(typeof data?.project?.id === "string" && /^imported-[0-9a-f]{32}$/.test(data.project.id) &&
+        sha(data.project.revision_sha256) && data.project.status === "REGISTERED");
+      return data.project;
     },
     async environment() { return request("environment"); },
     async providers() { return request("providers"); },

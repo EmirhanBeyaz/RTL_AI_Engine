@@ -3,6 +3,7 @@ import { href, routes } from "./navigation.js";
 import { candidateOrigin, chosen, comparable, errorText, live, number, operationText, provenMeasurement, qualifiedMetrics,
   seconds, strategyText } from "./model.js";
 import { activity, modelManager, profileRouting, workflow } from "./model-views.js";
+import { algorithmRegistry, projectImport, researchLab } from "./projects.js";
 import { parseVcd } from "./vcd.js";
 import { environment, instancePanel, isRemote, optimizationFields, outcomes, recordedPanels, storedImpact } from "./integration.js";
 
@@ -25,7 +26,9 @@ function selectedSummary(ctx) {
   const title = best ? (best.name === "reference" ? "Reference retained" : "Selected candidate") : "Selected job";
   const fields = pairs([["Profile", job.profile], ["Operation", job.operation], ["Lifecycle", badge(job.status)],
     ["Native result", badge(job.outcome?.native_status)], ["Elapsed", seconds(job)], ["Stage", job.progress?.stage]]);
-  return panel("Run overview", h("div", { class: "run-overview" }, fields, h("div", { class: "selection" },
+  const detail = ctx.result?.status === "ERROR" && (ctx.result.reason ??
+    ctx.result.trials?.[0]?.analysis?.reason ?? ctx.result.elaboration?.reason);
+  return panel("Run overview", detail && note(detail, "error"), h("div", { class: "run-overview" }, fields, h("div", { class: "selection" },
     h("span", { class: "subtle" }, title), h("strong", { class: "mono" }, best?.name ?? job.id.slice(0, 12)),
     job.error_code && note(errorText({ code: job.error_code }), "error"),
     h("div", { class: "actions" }, jump("jobs", ctx, "Job details"),
@@ -51,7 +54,7 @@ function launchForm(ctx) {
   },
   h("div", { class: "form-fields" },
     h("label", null, "Project profile", h("select", { id: "profile", "aria-label": "Project profile", onchange: event => ctx.actions.profile(event.target.value) },
-      ctx.profiles.map(item => h("option", { value: item.name, selected: item.name === profile.name }, item.name)))),
+      ctx.profiles.map(item => h("option", { value: item.name, selected: item.name === profile.name }, item.display_name ?? item.name)))),
     h("label", null, "Operation", h("select", { id: "operation", "aria-label": "Operation", onchange: event => ctx.actions.operation(event.target.value) },
       profile.operations.map(op => h("option", { value: op, selected: op === ctx.operation }, operationText[op]))))),
   h("div", { class: "run-details" },
@@ -234,6 +237,46 @@ function sourceViewer(ctx) {
       [artifactPreview(ctx), ctx.asset.bytes && button("Download artifact", ctx.actions.download)]);
 }
 
+function instanceBrowser(instances) {
+  const results = h("div", { class: "instance-results" });
+  const count = h("p", { class: "note", role: "status" });
+  let page = 0;
+  const pageSize = 30;
+  const search = h("input", { id: "instance-search", type: "search", placeholder: "Instance path or module",
+    oninput: () => { page = 0; show(); } });
+
+  function show() {
+    const query = search.value.trim().toLowerCase();
+    const matching = query ? instances.filter(([name, item]) =>
+      name.toLowerCase().includes(query) || item.module?.toLowerCase().includes(query)) : instances;
+    const start = page * pageSize;
+    const batch = matching.slice(start, start + pageSize);
+    page = Math.min(page, Math.max(0, Math.ceil(matching.length / pageSize) - 1));
+    count.textContent = matching.length ? `${start + 1}–${start + batch.length} of ${matching.length} matching instances` : "No matching instances.";
+    results.replaceChildren(...batch.map(([name, instance], index) => {
+      const ports = h("div");
+      const details = h("details", { open: index === 0, class: "instance",
+        ontoggle: event => { if (event.currentTarget.open) showPorts(); } },
+        h("summary", null, name, h("span", { class: "subtle" }, instance.module)), ports);
+      function showPorts() {
+        if (ports.childNodes.length) return;
+        ports.append(pairs([["Parent", instance.parent], ["Parameters", instance.parameters ? JSON.stringify(instance.parameters) : "Not available"]]),
+          table(["Port", "Direction", "Width"], Object.entries(instance.ports ?? {}).map(([port, meta]) =>
+            [port, meta.direction, meta.width])));
+      }
+      if (index === 0) showPorts();
+      return details;
+    }));
+    previous.disabled = page === 0;
+    next.disabled = start + batch.length >= matching.length;
+  }
+  const previous = button("Previous instances", () => { page--; show(); });
+  const next = button("Next instances", () => { page++; show(); });
+  show();
+  return h("div", { class: "stack" }, h("label", null, "Filter hierarchy", search), count,
+    instances.length > pageSize && h("div", { class: "actions" }, previous, next), results);
+}
+
 function structure(ctx, analysis = false) {
   const id = analysis ? "analysis_plan" : "hardware_knowledge";
   const available = ctx.job?.outcome?.artifacts?.[id];
@@ -253,11 +296,7 @@ function structure(ctx, analysis = false) {
         const instances = Object.entries(data.instances ?? {});
         content = h("div", null, pairs([["Top", data.context?.top], ["Frontend", data.context?.frontend],
           ["Context digest", data.context_sha256], ["Structure", badge(data.coverage?.structure)]]),
-          ...instances.map(([name, instance], index) => h("details", { open: index === 0, class: "instance" },
-            h("summary", null, name, h("span", { class: "subtle" }, instance.module)),
-            pairs([["Parent", instance.parent], ["Parameters", instance.parameters ? JSON.stringify(instance.parameters) : "Not available"]]),
-            table(["Port", "Direction", "Width"], Object.entries(instance.ports ?? {}).map(([port, meta]) =>
-              [port, meta.direction, meta.width])))));
+          instanceBrowser(instances));
       }
     } catch {
       content = note("Invalid or unsupported structural evidence.", "error");
@@ -383,14 +422,15 @@ export function workspace(ctx) {
     studio: () => [launchForm(ctx), selectedSummary(ctx),
       ctx.result?.trials ? candidates(ctx) : panel("Recent jobs", jobTable(ctx, ctx.jobs.slice(0, 5))), activity(ctx)],
     launcher: () => [panel("Trusted project profiles", table(["Profile", "Top module", "Operations"],
-      ctx.profiles.map(profile => [button(profile.name, () => {ctx.actions.profile(profile.name); ctx.actions.go("studio");}),
+      ctx.profiles.map(profile => [button(profile.display_name ?? profile.name, () => {ctx.actions.profile(profile.name); ctx.actions.go("studio");}),
         profile.top, profile.operations.join(" · ")]))), panel("Recent jobs", jobTable(ctx, ctx.jobs.slice(0, 8)))],
     jobs: () => [selectedSummary(ctx), panel("Recent jobs", jobTable(ctx))],
     demo: () => demo(ctx),
     hardware: () => [structure(ctx), sourceViewer(ctx), ctx.profile?.operations.includes("optimize_instance") && instancePanel(ctx)],
     analysis: () => structure(ctx, true),
     candidates: () => candidates(ctx),
-    editor: () => [sourceViewer(ctx), regionEditor(ctx)],
+    editor: () => [panel("Source access", note("Snapshots and RTL diffs are read-only. Import edited files to create a separate revision."),
+      jump("import", ctx, "Import a revision", "button")), sourceViewer(ctx), regionEditor(ctx)],
     formal: () => formal(ctx),
     metrics: () => [metrics(ctx), outcomes(ctx), recordedPanels(ctx)],
     diff: () => diff(ctx),
@@ -400,9 +440,9 @@ export function workspace(ctx) {
     workflow: () => workflow(ctx, selection(ctx)),
     environment: () => environment(ctx),
     preview: () => [storedImpact(ctx), instancePanel(ctx)],
-    import: () => panel("Registered projects", note("Add trusted RTL and its manifest on the local engine, then restart with the updated profile inventory."),
-      table(["Profile", "Top", "Source target"], ctx.profiles.map(profile => [profile.name, profile.top, profile.target_file])),
-      jump("launcher", ctx, "Open Project Launcher", "button")),
+    import: () => projectImport(ctx),
+    algorithms: () => algorithmRegistry(ctx),
+    research: () => researchLab(ctx),
     "single-core": () => [panel("Core acceptance scope", note("Full-core RTL → mapped and CG-C remain open.")), instancePanel(ctx, true)],
     multicore: () => instancePanel(ctx, true),
   };

@@ -250,3 +250,32 @@ test("activity-qualified power preserves real zero and excludes vectorless estim
   measurement.power_profile.method = "activity_based";
   assert.deepEqual(qualifiedMetrics(trial), { standard_cell_area_um2: 80, power_mw: 0 });
 });
+
+test("RTL import preserves selected order, file bytes, include declarations and compile settings", async () => {
+  const { importPayload } = await import("../src/projects.js");
+  const rtl = Buffer.from("module top; endmodule\n");
+  const file = { name: "top.sv", size: rtl.length, arrayBuffer: async () => Uint8Array.from(rtl).buffer };
+  const draft = { name: "User IP", top: "top", files: [file], order: "top.sv", includes: ".",
+    defines: '{"FEATURE":1}', parameters: '{"WIDTH":8}' };
+  const body = await importPayload(draft);
+  assert.deepEqual(body, { name: "User IP", top: "top", files: [{ path: "top.sv", data: rtl.toString("base64") }],
+    order: ["top.sv"], include_dirs: ["."], defines: { FEATURE: 1 }, parameters: { WIDTH: 8 } });
+  await assert.rejects(importPayload({ ...draft, defines: "[]" }), /Defines must be a JSON object/);
+  await assert.rejects(importPayload({ ...draft, files: [{ ...file, size: 256 * 1024 + 1 }] }), /256 KiB/);
+  const packed = await importPayload({ ...draft, files: [{ ...file, name: "project.zip" }] });
+  assert.equal(packed.archive, rtl.toString("base64"));
+  assert.equal(packed.files, undefined);
+});
+
+test("the three finalized routes advertise real integration and import errors retain API context", async () => {
+  assert.equal(routes.get("import").capability, "live");
+  assert.equal(routes.get("algorithms").capability, "readonly");
+  assert.equal(routes.get("research").capability, "readonly");
+  const api = createApi(() => fail("unexpected credential rejection"), async (url, options) => {
+    assert.equal(url, "/v1/projects");
+    assert.equal(options.method, "POST");
+    return new Response('{"error":"MISSING_SOURCE_DEPENDENCY","detail":"types.svh"}', { status: 400 });
+  });
+  await assert.rejects(api.importProject({}), error =>
+    error.code === "MISSING_SOURCE_DEPENDENCY" && error.detail === "types.svh");
+});
