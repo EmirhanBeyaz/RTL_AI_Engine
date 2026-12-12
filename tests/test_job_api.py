@@ -3,6 +3,7 @@ from contextlib import closing
 import io
 import json
 from pathlib import Path
+from zipfile import ZipFile
 import sqlite3
 import sys
 from threading import Event
@@ -115,13 +116,17 @@ def test_api_queue_cancellation_reaps_active_tool(tmp_path):
         queue.close()
 
 
-def http(server, method, path, data=None, *, token=TOKEN, origin=None):
+def http(server, method, path, data=None, *, token=TOKEN, origin=None, idempotency=None, remote_retry=False):
     body = b"" if data is None else json.dumps(data).encode()
     headers = [f"{method} {path} HTTP/1.0", "Host: 127.0.0.1:8765"]
     if token is not None:
         headers.append(f"Authorization: Bearer {token}")
     if origin is not None:
         headers.append(f"Origin: {origin}")
+    if idempotency is not None:
+        headers.append(f"Idempotency-Key: {idempotency}")
+    if remote_retry:
+        headers.append("Allow-Remote-Source: true")
     if body:
         headers.extend(["Content-Type: application/json", f"Content-Length: {len(body)}"])
     wire = ("\r\n".join(headers) + "\r\n\r\n").encode() + body
@@ -159,6 +164,7 @@ def test_catalog_exposes_declared_demo_limits_and_file_provenance():
         "policy": {"name": "constrained_minimum", "metric": "delay_ns", "max_area_um2": 255},
         "max_candidates": 2, "runtime_seconds": 180, "candidate_seconds": 60, "candidate_source": "files",
         "replay_control": None, "model_routing": None, "strategy": "independent_proposals",
+        "allow_objective_override": True,
     }
     assert "path" not in decoder and decoder["optimize_requires_remote_source"] is False
 
@@ -267,6 +273,53 @@ def test_http_real_alu_result_diff_and_counterexample(tmp_path):
         path.write_bytes(path.read_bytes() + b"mutated\n")
         assert http(service, "GET", route + "/artifacts/candidate_0002.counterexample")[0] == 409
         assert http(service, "GET", route + "/artifacts/%2e%2e")[0] == 404
+    finally:
+        queue.close()
+
+
+def test_http_exports_the_accepted_alu_snapshot_and_serves_bound_sources(tmp_path):
+    engine = JobEngine(load_job_profiles(PROJECT / "configs/demo_job_profiles.json"), ExperimentStore(tmp_path / "index.sqlite3"))
+    queue = JobQueue(tmp_path / "state", engine.execute)
+    service = SimpleNamespace(server_port=8765, token=TOKEN, engine=engine, queue=queue)
+    try:
+        code, submitted = http(service, "POST", "/v1/jobs", {"profile": "alu4", "operation": "optimize", "export_selected": True})
+        assert code == 202
+        job = wait_job(queue, submitted["id"])
+        route = f"/v1/jobs/{job['id']}"
+        _, result = http(service, "GET", route + "/result")
+        assert result["export"]["reimport"] == "PASS" and result["export"]["selection_accepted"] is True
+        code, archive = http(service, "GET", route + "/artifacts/design-export")
+        assert code == 200
+        code, source = http(service, "GET", route + "/artifacts/candidate_0001.source-1")
+        assert code == 200
+        with ZipFile(io.BytesIO(archive)) as packed:
+            binding = json.loads(packed.read("export-binding.json"))
+            assert binding["snapshot_sha256"] == result["best"]["source_sha256"]
+            assert packed.read(binding["source_root"] + "/reference.sv") == source
+        assert http(service, "GET", route + "/artifacts/reference.source-1", token=None)[0] == 401
+        assert http(service, "POST", route + "/retry", idempotency="retry")[0] == 409
+    finally:
+        queue.close()
+
+
+def test_http_retry_reuses_frozen_job_without_a_client_body(tmp_path):
+    queue = JobQueue(tmp_path, lambda *_: {"native_status": "TIMEOUT"})
+    service = SimpleNamespace(server_port=8765, token=TOKEN, queue=queue)
+    try:
+        original = queue.submit(request("example"))["id"]
+        wait_job(queue, original)
+        path = f"/v1/jobs/{original}/retry"
+        assert http(service, "POST", path, token=None, idempotency="attempt")[0] == 401
+        assert http(service, "POST", path, {"profile": "other"}, idempotency="attempt")[0] == 400
+        code, response = http(service, "POST", path, idempotency="attempt")
+        assert code == 202 and response["profile"] == "example"
+        assert http(service, "POST", path, idempotency="attempt")[1]["id"] == response["id"]
+        assert http(service, "POST", path, idempotency="new")[0] == 409
+        remote = queue.submit({**request("remote"), "allow_remote_source": True})["id"]
+        assert wait_job(queue, remote)["remote_source_authorized"] is True
+        path = f"/v1/jobs/{remote}/retry"
+        assert http(service, "POST", path, idempotency="remote-retry") == (409, {"error": "REMOTE_SOURCE_PERMISSION_REQUIRED"})
+        assert http(service, "POST", path, idempotency="remote-retry", remote_retry=True)[0] == 202
     finally:
         queue.close()
 

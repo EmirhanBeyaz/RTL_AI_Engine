@@ -67,6 +67,7 @@ class JobQueue:
         request = json.loads(row["body"])
         return {"id": row["id"], "profile": request["profile"], "operation": request["operation"],
                 "profile_sha256": request["profile_sha256"], "status": row["status"],
+                "remote_source_authorized": request.get("allow_remote_source") is True,
                 "created_utc": row["created_utc"], "started_utc": row["started_utc"],
                 "finished_utc": row["finished_utc"], "error_code": row["error_code"],
                 "outcome": json.loads(row["outcome"]) if row["outcome"] else None}
@@ -105,6 +106,16 @@ class JobQueue:
     def get(self, job_id):
         with closing(self.connect()) as db:
             return self._view(db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
+
+    def retry(self, job_id, key, *, allow_remote_source=False):
+        with closing(self.connect()) as db:
+            original = db.execute("SELECT body FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if original is None:
+            raise KeyError("JOB_NOT_FOUND")
+        request = json.loads(original["body"])
+        if request.get("allow_remote_source") is True and not allow_remote_source:
+            raise JobConflict("REMOTE_SOURCE_PERMISSION_REQUIRED")
+        return self.submit(request, key=key, retry_of=job_id)
 
     def list(self, limit):
         with closing(self.connect()) as db:

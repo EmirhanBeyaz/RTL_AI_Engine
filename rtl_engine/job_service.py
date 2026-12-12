@@ -9,12 +9,13 @@ from threading import Event
 import time
 
 from .candidate_providers import FileProvider, ProviderError
-from .configuration import load_config, relative_path
+from .configuration import load_config, relative_path, source_set
 from .design_inspection import inspect_design
-from .eda_runner import tool_environment
+from .eda_runner import EDARunner, tool_environment
 from .execution import DiskReserve, DiskReserveError, ExecutionBudget, ExecutionStopped, execution_budget, save_json, sha256
 from .experiment_manager import evaluate, fingerprint
-from .instance_job import bound_preview, read_bundle, run_instance_job
+from .instance_job import _export, _stage, bound_preview, read_bundle, run_instance_job
+from .source_snapshot import SourceSnapshot
 from .model_routes import load_model_routes
 from .objectives import CONSTRAINTS, ObjectivePlan
 from .provider_policy import ProviderChain, capabilities
@@ -259,6 +260,7 @@ def _outcome(report, root):
     result = _entry(root, report["result_path"])
     run_root = (root / result["path"]).parent
     artifacts = {}
+    sources = {}
 
     def add(name, path, expected=None):
         if path:
@@ -279,16 +281,24 @@ def _outcome(report, root):
     if report.get("kind") == "instance_optimization":
         add("instance-impact", "instance-impact.json")
         add("materialization-log", "materialize.log")
-        if export := report.get("export"):
-            add("design-export", export["path"], export["sha256"])
         if alternative := report.get("candidate_export"):
             add("verified-candidate-export", alternative["path"], alternative["sha256"])
+    if (export := report.get("export")) and export.get("reimport") == "PASS":
+        add("design-export", export["path"], export["sha256"])
     trials = report.get("trials", [])
     reference = next((trial for trial in trials if trial["name"] == "reference"), None)
+    if report.get("source_manifest"):
+        trials = [{"name": "reference", "source_manifest": report["source_manifest"]}, *trials]
     for trial in trials:
         name = trial["name"]
         if not NAME.fullmatch(name):
             continue
+        if manifest := trial.get("source_manifest"):
+            for index, (file, digest) in enumerate(manifest["file_sha256"].items(), 1):
+                asset = f"{name}.source-{index}"
+                add(asset, str(Path(manifest["prefix"]) / file), digest)
+                if asset in artifacts:
+                    sources[asset] = {"snapshot": name, "file": file}
         for stage in ("lint", "analysis", "equivalence", "synthesis"):
             add(f"{name}.{stage}", trial.get(stage, {}).get("log"))
         add(f"{name}.sta", trial.get("technology_measurement", {}).get("timing", {}).get("log"))
@@ -303,7 +313,42 @@ def _outcome(report, root):
             except (OSError, ValueError):
                 pass
     return {"native_status": report["status"], "run_id": report.get("run_id"),
-            "result": result, "artifacts": artifacts}
+            "result": result, "artifacts": artifacts, "sources": sources}
+
+
+def _selected_export(config, report, env):
+    if report["status"] not in {"IMPROVED", "NO_IMPROVEMENT"} or not report.get("best"):
+        return {"status": "NOT_RUN", "reason": "NO_ACCEPTED_SELECTION"}
+    name = report["best"]["name"]
+    trial = next(row for row in report["trials"] if row["name"] == name)
+    metric = trial.get("technology_measurement", {})
+    if (not all(report.get(flag) is True for flag in (
+            "sources_unchanged", "measurement_inputs_unchanged", "tool_and_recipe_inputs_unchanged"))
+            or metric.get("status") != "PASS"
+            or metric.get("postmap_verification", {}).get("status") != "PASS"
+            or metric.get("artifact_binding", {}).get("status") != "PASS"
+            or name != "reference" and (report["status"] != "IMPROVED" or not trial.get("eligible")
+                                        or trial.get("equivalence", {}).get("status") != "PASS")):
+        return {"status": "NOT_RUN", "reason": "UNVERIFIED_SELECTION"}
+    folder = Path(report["run_directory"]).resolve()
+    manifest = trial["source_manifest"]
+    try:
+        source_root = (folder / manifest["prefix"]).resolve()
+        if not source_root.is_relative_to(folder):
+            raise ValueError("Snapshot path escapes run")
+        source = source_set({"root": str(source_root), **{key: manifest[key] for key in
+                             ("files", "dependencies", "include_dirs", "defines")},
+                             "revision": manifest["declared_revision"]}, folder)
+        hashes = manifest["file_sha256"]
+        snapshot = SourceSnapshot(manifest["prefix"], source, hashes, trial["source_sha256"])
+        if not snapshot.unchanged(folder):
+            raise ValueError("Selected snapshot changed")
+        receipt = _export(EDARunner(config, folder, env=env), snapshot, True)
+        return {"status": "PASS", **receipt}
+    except ExecutionStopped:
+        raise
+    except (OSError, KeyError, ValueError):
+        return {"status": "ERROR", "reason": "EXPORT_REIMPORT_FAILED"}
 
 
 class JobEngine:
@@ -332,7 +377,7 @@ class JobEngine:
 
     def request(self, data):
         fields = {"profile", "operation", "allow_remote_source", "objective_policy", "budget", "model_provider", "provider_budget",
-                  "instance_request", "preview_sha256"}
+                  "instance_request", "preview_sha256", "export_selected"}
         if (not isinstance(data, dict) or set(data) - fields or type(data.get("profile")) is not str
                 or type(data.get("operation")) is not str or type(data.get("allow_remote_source", False)) is not bool):
             raise ValueError("INVALID_JOB_REQUEST")
@@ -367,6 +412,10 @@ class JobEngine:
         request = {"profile": profile.name, "profile_sha256": profile.digest,
                    "operation": operation, "allow_remote_source": remote}
         request.update({key: data[key] for key in selection})
+        if "export_selected" in data:
+            if operation != "optimize" or data["export_selected"] is not True:
+                raise ValueError("EXPORT_SELECTION_UNAVAILABLE")
+            request["export_selected"] = True
         if operation == "optimize_instance":
             request.update(instance_request=data["instance_request"], preview_sha256=data["preview_sha256"])
         if (options := set(data) & {"objective_policy", "budget"}):
@@ -433,9 +482,14 @@ class JobEngine:
                     provider = FileProvider.from_config(config, profile.target)
                 if not profile.unchanged():
                     return {"native_status": "NOT_RUN", "error_code": "PROFILE_CHANGED"}
+                _stage(root, "optimization")
                 report = optimize(config, profile.target, provider, policy, limits, self.store, output,
                                   strategy=STRATEGIES[profile.strategy](), cancel=cancel,
                                   allow_remote_source=request["allow_remote_source"], model_routes=routes)
+                if request.get("export_selected"):
+                    _stage(root, "export_reimport")
+                    report["export"] = _selected_export(config, report, env)
+                    save_json(Path(report["result_path"]), report)
             elif not profile.unchanged():
                 return {"native_status": "NOT_RUN", "error_code": "PROFILE_CHANGED"}
             elif operation == "inspect":

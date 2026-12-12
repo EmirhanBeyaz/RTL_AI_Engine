@@ -4,6 +4,7 @@ import json
 import os
 import re
 import secrets
+from shutil import disk_usage
 import signal
 from threading import Event
 from urllib.parse import parse_qs, urlsplit
@@ -13,6 +14,7 @@ from .experiment_store import ExperimentStore
 from .eda_runner import PROJECT
 from .job_queue import JobConflict, JobQueue, QueueFull
 from .job_service import JobEngine, load_job_profiles, read_artifact
+from .local_model import hardware
 from .timing_paths import validate_report
 from .physical_route import validate_physical_report
 
@@ -117,6 +119,10 @@ class JobHandler(BaseHTTPRequestHandler):
         queue = self.server.queue
         if url.path == "/v1/health" and self.command == "GET":
             return self.send_json(200, {"status": "PASS", "scope": "api_ready", "queue_capacity": queue.capacity})
+        if url.path == "/v1/environment" and self.command == "GET":
+            return self.send_json(200, {"scope": "host_inventory",
+                "hardware": {**hardware(), "free_disk_bytes": disk_usage(queue.root).free},
+                "queue_capacity": queue.capacity, "doctor": getattr(self.server, "doctor", None)})
         if url.path == "/v1/providers" and self.command == "GET":
             return self.send_json(200, {"schema_version": 1, "profiles": self.server.engine.provider_catalog()})
         if url.path == "/v1/provider-health" and self.command == "POST":
@@ -180,6 +186,16 @@ class JobHandler(BaseHTTPRequestHandler):
         if parts[:3] != ["", "v1", "jobs"] or len(parts) < 4 or not JOB_ID.fullmatch(parts[3]):
             raise RequestError(404, "ROUTE_NOT_FOUND")
         job_id, rest = parts[3], parts[4:]
+        if self.command == "POST" and rest == ["retry"]:
+            if self.headers.get("Content-Length", "0") != "0" or self.headers.get("Transfer-Encoding"):
+                raise RequestError(400, "UNEXPECTED_BODY")
+            key = self.headers.get("Idempotency-Key", "")
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", key):
+                raise RequestError(400, "INVALID_SUBMISSION_HEADERS")
+            consent = self.headers.get("Allow-Remote-Source")
+            if consent not in {None, "true"}:
+                raise RequestError(400, "INVALID_SUBMISSION_HEADERS")
+            return self.send_json(202, queue.retry(job_id, key, allow_remote_source=consent == "true"))
         if self.command == "POST" and rest == ["cancel"]:
             if self.headers.get("Content-Length", "0") != "0" or self.headers.get("Transfer-Encoding"):
                 raise RequestError(400, "UNEXPECTED_BODY")
@@ -188,7 +204,7 @@ class JobHandler(BaseHTTPRequestHandler):
         if self.command == "GET":
             job = queue.get(job_id)
             if not rest:
-                if job.get("operation") == "optimize_instance" and job.get("status") == "RUNNING":
+                if job.get("operation") in {"optimize", "optimize_instance"} and job.get("status") == "RUNNING":
                     try:
                         checkpoint = (queue.root / "jobs" / job_id / "progress.json").read_text()
                         job["progress"] = json.loads(checkpoint)
@@ -238,7 +254,7 @@ def create_server(port, token, engine, queue, *, workbench=False):
 
 
 def serve(profiles_path, state_root, db, port, *, workbench=False, timing_report=None, instance_report=None,
-          physical_report=None, queue_capacity=32):
+          physical_report=None, queue_capacity=32, doctor_report=None):
     if not 1 <= port <= 65535:
         raise ValueError("API port must be in [1, 65535]")
     if type(queue_capacity) is not int or not 1 <= queue_capacity <= 256:
@@ -252,6 +268,20 @@ def serve(profiles_path, state_root, db, port, *, workbench=False, timing_report
         stopped.set()
 
     with create_server(port, token, engine, None, workbench=workbench) as server:
+        if doctor_report is not None:
+            with doctor_report.open("rb") as stream:
+                raw = stream.read(64 * 1024 + 1)
+            if len(raw) > 64 * 1024:
+                raise ValueError("Doctor receipt exceeds the API response limit")
+            entry = json.loads(raw)
+            if (not isinstance(entry, dict) or entry.get("schema_version") != 1
+                    or entry.get("status") not in {"PASS", "ERROR"} or not isinstance(entry.get("tools"), dict)
+                    or not isinstance(entry.get("required"), dict)):
+                raise ValueError("Invalid Doctor receipt")
+            server.doctor = {"status": entry["status"], "origin": "operator_registered_receipt",
+                             "required": {key: value for key, value in entry["required"].items() if type(value) is bool},
+                             "tools": {key: {field: item.get(field) for field in ("status", "version", "required")}
+                                       for key, item in entry["tools"].items() if isinstance(item, dict)}}
         if timing_report is not None:
             with timing_report.open("rb") as stream:
                 report = stream.read(8 * 1024 * 1024 + 1)

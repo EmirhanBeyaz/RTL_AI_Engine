@@ -5,6 +5,7 @@
       "manifest": "alu4_ppa_validation.json",
       "target_file": "reference.sv",
       "operations": ["inspect", "evaluate", "optimize"],
+      "allow_objective_override": true,
       "max_candidates": 2,
       "timeout_seconds": 120,
       "candidate_seconds": 45
@@ -13,6 +14,7 @@
       "manifest": "cv32e40p_compressed_decoder_rv32imfc.json",
       "target_file": "rtl/cv32e40p_compressed_decoder.sv",
       "operations": ["inspect", "evaluate", "optimize"],
+      "allow_objective_override": true,
       "objective": "timing",
       "max_area_um2": 255,
       "max_candidates": 2,

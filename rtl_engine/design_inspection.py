@@ -54,6 +54,7 @@ def inspect_design(config, output_root, *, target_file=None, env=None):
                 result["analysis_plan"] = write_record(directory, "analysis_plan.json", plan, sealed)
             if not snapshot.unchanged(directory) or any(sha256(Path(p)) != h for p, h in sealed.items()):
                 raise ValueError("First-bound structural evidence changed during inspection")
+            result["source_manifest"] = snapshot.as_dict()
     except ExecutionStopped as error:
         result.update(status=error.status, reason=error.status)
     except (OSError, ValueError, KeyError, TypeError) as error:

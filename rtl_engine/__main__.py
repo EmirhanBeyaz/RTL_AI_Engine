@@ -78,6 +78,7 @@ def main(argv=None):
     service.add_argument("--physical-report", type=Path, help="Serve a bound post-route measurement report")
     service.add_argument("--instance-report", type=Path, help="Serve a frozen instance catalog and authenticated impact previews")
     service.add_argument("--timing-report", type=Path, help="Serve an existing versioned timing report over the authenticated API")
+    service.add_argument("--doctor-report", type=Path, help="Serve a sanitized operator-registered Doctor receipt")
     run = commands.add_parser("evaluate", help="JSON manifestindeki RTL örneklerini değerlendir")
     run.add_argument("config", type=Path)
     run.add_argument("--output-root", type=Path, default=PROJECT / "artifacts/experiments/runs")
@@ -128,7 +129,8 @@ def main(argv=None):
             from .job_api import serve
             return serve(args.profiles, args.state_root, args.db, args.port, workbench=args.workbench,
                          timing_report=args.timing_report, instance_report=args.instance_report,
-                         physical_report=args.physical_report, queue_capacity=args.queue_capacity)
+                         physical_report=args.physical_report, queue_capacity=args.queue_capacity,
+                         doctor_report=args.doctor_report)
         if args.command == "inspect-design":
             from .design_inspection import inspect_design
             result = inspect_design(load_config(args.config, allow_empty_candidates=True), args.output_root,

@@ -131,7 +131,7 @@ def configure(args):
                "--state-root", str(args.state), "--profiles", str(args.profiles),
                "--port", str(args.port), "--queue-capacity", str(args.capacity)]
     for flag, path in (("--instance-report", args.instance_report), ("--timing-report", args.timing_report),
-                       ("--physical-report", args.physical_report)):
+                       ("--physical-report", args.physical_report), ("--doctor-report", getattr(args, "doctor_report", None))):
         if path:
             command.extend((flag, str(path)))
     return command + (["--workbench"] if args.workbench else [])
@@ -237,7 +237,7 @@ def main(argv=None):
     service.add_argument("--workbench", action="store_true")
     service.add_argument("--capacity", type=int, default=32)
     service.add_argument("--reserve", type=int)
-    for name in ("instance", "physical", "timing"):
+    for name in ("instance", "physical", "timing", "doctor"):
         service.add_argument(f"--{name}-report", type=Path)
     commands.add_parser("stop")
     commands.add_parser("status")
