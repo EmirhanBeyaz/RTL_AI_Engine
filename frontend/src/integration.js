@@ -192,10 +192,11 @@ export function outcomes(ctx) {
   const result = ctx.result?.objective_result;
   if (!result) return null;
   return panel("Native objective decision", pairs([["Outcome", badge(result.status)], ["Selected", result.selected],
-    ["Pareto front", (result.pareto_front ?? []).map(value => typeof value === "string" ? value : value.name).join(" · ")],
+    ...(result.pareto_front?.length ? [["Pareto front", result.pareto_front.map(value =>
+      typeof value === "string" ? value : value.name).join(" · ")]] : []),
     ["Measurement stage", ctx.result.policy?.measurement_stage]]),
   result.observations?.length > 0 && table(["Design", "Acceptance", "Gates / constraints"], result.observations.map(row =>
-    [row.name, badge(row.fully_accepted === true ? "PASS" : row.status ?? "NOT_ACCEPTED"),
+    [row.name, badge(row.name === "reference" ? "REFERENCE" : row.fully_accepted === true ? "PASS" : row.status ?? "NOT_ACCEPTED"),
       code(JSON.stringify({ gates: row.gates, constraints: row.constraints }, null, 2))])));
 }
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createApi, decodeJob, decodeResult } from "../src/api.js";
-import { candidateOrigin, chosen, comparable, matchingCall, modelEvents, number, tone } from "../src/model.js";
+import { candidateOrigin, chosen, comparable, matchingCall, modelEvents, number, qualifiedMetrics, tone } from "../src/model.js";
 import { href, parseRoute, routes } from "../src/navigation.js";
 import { parseVcd, timeLabel, valueAt } from "../src/vcd.js";
 import { instanceRequest, isRemote, jobSettings } from "../src/integration.js";
@@ -239,4 +239,14 @@ test("a late unauthorized response cannot disconnect a newer credential", async 
   resolveRequest(new Response(JSON.stringify({ error: "AUTHENTICATION_REQUIRED" }), { status: 401 }));
   await assert.rejects(call, /AUTHENTICATION_REQUIRED/);
   assert.equal(unauthorized, 0);
+});
+
+test("activity-qualified power preserves real zero and excludes vectorless estimates", () => {
+  const trial = candidate();
+  const measurement = trial.technology_measurement;
+  measurement.metrics = { standard_cell_area_um2: 80, power_mw: 0 };
+  measurement.power_profile = { method: "vectorless" };
+  assert.deepEqual(qualifiedMetrics(trial), { standard_cell_area_um2: 80 });
+  measurement.power_profile.method = "activity_based";
+  assert.deepEqual(qualifiedMetrics(trial), { standard_cell_area_um2: 80, power_mw: 0 });
 });

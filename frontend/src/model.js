@@ -24,6 +24,12 @@ export function provenMeasurement(trial) {
     measure.artifact_binding?.status === "PASS" ? measure : null;
 }
 
+export function qualifiedMetrics(trial) {
+  const evidence = provenMeasurement(trial);
+  const { power_mw, ...metrics } = evidence?.metrics ?? {};
+  return evidence?.power_profile?.method === "activity_based" ? { ...metrics, power_mw } : metrics;
+}
+
 export function chosen(result, job) {
   if (job?.status !== "COMPLETED" || !result?.best) return null;
   const trial = result.trials?.find(item => item.name === result.best.name);

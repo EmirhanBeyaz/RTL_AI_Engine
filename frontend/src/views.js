@@ -1,6 +1,6 @@
 import { badge, button, code, h, link, note, pageTitle, pairs, panel, table, waveform } from "./components.js";
 import { href, routes } from "./navigation.js";
-import { candidateOrigin, chosen, comparable, errorText, live, number, operationText, provenMeasurement,
+import { candidateOrigin, chosen, comparable, errorText, live, number, operationText, provenMeasurement, qualifiedMetrics,
   seconds, strategyText } from "./model.js";
 import { activity, modelManager, profileRouting, workflow } from "./model-views.js";
 import { parseVcd } from "./vcd.js";
@@ -141,8 +141,8 @@ function metrics(ctx) {
   if (!ctx.trial) return selection(ctx);
   const reference = ctx.result.trials.find(trial => trial.name === "reference");
   const compatible = comparable(reference, ctx.trial);
-  const base = provenMeasurement(reference)?.metrics ?? {};
-  const candidate = provenMeasurement(ctx.trial)?.metrics ?? {};
+  const base = qualifiedMetrics(reference);
+  const candidate = qualifiedMetrics(ctx.trial);
   const definitions = [
     ["Standard-cell area", "standard_cell_area_um2", "µm²", 3],
     ["Max data arrival", "delay_ns", "ns", 6],
