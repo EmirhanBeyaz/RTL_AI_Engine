@@ -39,7 +39,8 @@ function context() {
 }
 
 function render() {
-  const active = document.activeElement?.id;
+  const focused = document.activeElement;
+  const active = focused?.id;
   const scroll = els.workspace.scrollTop;
   const navScroll = els.navigation.scrollTop;
   const expanded = els.navigation.querySelector("details")?.open ?? false;
@@ -81,7 +82,9 @@ function render() {
     ...(ctx.job ? [badge(ctx.job.status)] : []));
   els.workspace.scrollTop = scroll;
   els.navigation.scrollTop = navScroll;
-  if (active && active !== "workspace") document.getElementById(active)?.focus({ preventScroll: true });
+  if (focused && focused !== document.body && !focused.isConnected) {
+    (document.getElementById(active) ?? els.workspace).focus({ preventScroll: true });
+  }
 }
 
 function navigate(view, job = null, trial = null) {
