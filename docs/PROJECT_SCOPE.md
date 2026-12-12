@@ -64,6 +64,12 @@ Faz D backend API, asenkron iş kuyruğu, iptal, native sonuç ve RTL farkı/VCD
 
 11 Aralık EC-16 PARTIAL. İzinli görev profilleri, model başına ve ortak kaynak bütçeleri, sıralı model yaşam döngüsü ve SHA bağlı replay onarımı modül optimizasyonunda etkin. Kurulu iki Qwen CPU modeli aynı işte doğrulandı. Canlı üretim PPA kazanmadı, onarım adayını kapsam geçidi reddetti. NVIDIA’nın yerel DKMS sertifikası kayıtlı değil ve kurulu llama.cpp CPU derlemesi. GPU çıkarımı ve CPU/GPU kıyası BLOCKED. HTTP instance işi ayrı EC-17 kapsamındadır. [EC-16 kabulü](EC16_MULTI_MODEL_ORCHESTRATION.md).
 
+11 Aralık Pre-EC17 güncellemesi. Depolama bakımı 12,73 GiB net alan açtı. Kullanıcı MOK kaydını tamamladı ve Ubuntu ana sisteminde NVIDIA 580.196.07 ile GPU erişimi doğrulandı. CUDA destekli çalışma zamanı ve gerçek GPU çıkarımı açık. EC-16’nın tarihsel sonucu kendi koşusuna aittir. EC-17 NOT_RUN. [Depolama ve GPU doğrulaması](PRE_EC17_STORAGE_AUDIT.md).
+
+11 Aralık Pre-EC17 GPU kabulü PASS. llama.cpp b12753 CUDA 12.8 ile iki Qwen modeli tam ve kısmi offload, sıralı yerel model çalışması, hibrit fallback, iptal ve VRAM salımını geçti. EC-16’nın tarihsel GPU BLOCKED kaydı korundu. EC-17 NOT_RUN. [GPU ölçümleri ve kabulü](PRE_EC17_GPU_ACCEPTANCE.md).
+
+12 Aralık EC-17. Akademik demo backend’i onaylı kombinasyonel modül ve instance işleri, gerçek alan/zamanlama optimizasyonu, bağımsız export/reimport ve yerel CPU/GPU orchestration kapsamıyla doğrulandı. Dual-core HTTP preview ve reset kapsamlı önceki kaynak ispatı kabul edildi. Tam RTL→mapped, fiziksel sign-off, aktivite tabanlı güç ve canlı uzak inference açık. Yeni bilimsel algoritma seçilmedi. [Nihai kabul](EC17_FINAL_BACKEND_ACCEPTANCE.md) · [Backend–frontend sözleşmesi](EC17_BACKEND_API_CONTRACT.md).
+
 ## 1. Ürün amacı ve mimari sınır
 
 RTL AI Engine, gerçek dijital donanım ve işlemci IP projelerini analiz eden, optimizasyon bölgeleri belirleyen, aday tasarım üreten ve bunları formel doğrulama/ölçümden geçiren genel bir EDA araştırma platformudur. RISC-V, ilk gerçek test platformudur; çekirdek altyapının zorunlu ISA'sı değildir.
