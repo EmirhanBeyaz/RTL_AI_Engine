@@ -13,7 +13,8 @@ from rtl_engine.execution import DiskReserve, save_json, sha256 as file_sha256
 
 MANIFEST = "RELEASE_MANIFEST.json"
 BUDGET = 16 * 2**20
-SOURCE = (".gitignore", "AGENTS.md", "README.md", "requirements-dev.txt", "artifacts/README.md",
+PUBLISHED = ("artifacts/README.md", "artifacts/published/academic-demo.json")
+SOURCE = (".gitignore", "AGENTS.md", "README.md", "requirements-dev.txt", *PUBLISHED,
           "benchmarks", "configs", "docs", "frontend", "platforms", "rtl_engine", "scripts", "tests", "third_party")
 LOCKS = ("configs/eda_toolchain.lock.json", "configs/cv32e40p_source.lock.json",
          "configs/sv2v_source.lock.json", "configs/technology/nangate45_typical.json",
@@ -36,7 +37,7 @@ def inventory(pack):
         if (not member.isfile() or member.name in members or member.name in {".", ".."}
                 or path.parts[0] in {".tools", ".venv", ".git", ".cache"} or member.size > BUDGET - used):
             raise ValueError("Unexpected or oversized bundle member")
-        if path.parts[0] == "artifacts" and member.name != "artifacts/README.md":
+        if path.parts[0] == "artifacts" and member.name not in PUBLISHED:
             raise ValueError("Local artifact data cannot enter the bundle")
         with pack.extractfile(member) as stream:
             files[member.name] = stream.read(BUDGET - used + 1)

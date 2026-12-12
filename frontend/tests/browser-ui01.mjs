@@ -43,7 +43,7 @@ let log = "";
 server.stdout.on("data", chunk => { log += chunk.toString(); });
 server.stderr.on("data", chunk => { log += chunk.toString(); });
 const evidence = { status: "RUNNING", controls: {}, cases: {}, routes: [], screenshots: [], console_errors: [],
-  unexpected_http: [], external_requests: [], historical: historical.map(([, path, sha256]) => ({ path, sha256 })) };
+  unexpected_http: [], external_requests: [], interactions: {}, historical: historical.map(([, path, sha256]) => ({ path, sha256 })) };
 const pause = ms => new Promise(done => setTimeout(done, ms));
 let browser;
 let page;
@@ -140,10 +140,15 @@ try {
 
   // Registered project -> native inspection -> SHA-bound source viewer.
   await nav("import", null);
-  await heading("Registered projects").waitFor();
-  await page.getByRole("link", { name: "Open Project Launcher", exact: true }).click();
+  await heading("Import a local RTL project").waitFor();
+  await button("Load saved projects").click();
+  await page.getByText("No user RTL projects have been registered.").waitFor();
+  evidence.interactions.import = "saved revision API";
+  await nav("launcher", null);
   await heading("Trusted project profiles").waitFor();
-  await launch("alu4");
+  await button("alu4").click();
+  await heading("Optimization Studio").waitFor();
+  evidence.interactions.launcher = "select configured ALU profile";
   await select("operation", "inspect");
   const inspection = await submit("inspection", "Inspect Design");
   await nav("hardware");
@@ -326,6 +331,42 @@ try {
   await button("Read host inventory").click();
   await page.getByText("GPU device observation", { exact: true }).waitFor();
   await page.getByText("Doctor receipt", { exact: true }).waitFor();
+  await nav("algorithms");
+  await button("Load transformation catalog").click();
+  await page.getByText("comparison_reduction", { exact: true }).waitFor();
+  await nav("research");
+  await button("Load historical evidence").click();
+  await page.getByText("Historical published receipt", { exact: true }).waitFor();
+  await nav("demo");
+  await button("Configure decoder run").click();
+  await page.waitForURL("**/#/studio/**");
+  assert.equal(await page.getByLabel("Project profile").inputValue(), "cv32e40p_decoder_rv32imfc");
+  await nav("history");
+  const completed = page.getByRole("row").filter({ hasText: alu.id.slice(0, 12) });
+  await completed.getByRole("link").click();
+  await page.waitForURL("**/#/jobs/" + alu.id);
+  await nav("candidates", alu.id);
+  await page.getByRole("link", { name: "candidate_0001", exact: true }).click();
+  await page.waitForURL("**/candidate_0001");
+  await nav("editor", inspection.id);
+  await button("reference.sv").click();
+  await page.locator("pre").filter({ hasText: "module alu4" }).waitFor();
+  await nav("single-core");
+  await heading("Registered core hierarchy").waitFor();
+  if (await button("Load instance catalogue").isVisible()) await button("Load instance catalogue").click();
+  await page.getByText("Historical catalogue", { exact: true }).waitFor();
+  const unit = page.locator("#instance-designScope option").filter({ hasText: "selected-core · cv32e40p_dual/cpu0" });
+  await select("instance-designScope", await unit.getAttribute("value"));
+  await page.getByText("Full-core RTL → mapped and CG-C remain open.", { exact: true }).waitFor();
+  Object.assign(evidence.interactions, {
+    studio: "native jobs and objective", jobs: "cancel and retry", demo: "configure decoder",
+    hardware: "hierarchy and source", analysis: "bound analysis plan", candidates: "choose candidate",
+    formal: "verification obligations and replay", metrics: "mapped and historical reports",
+    diff: "native RTL diff and waveform", evidence: "digest-verified ZIP download", history: "open completed job",
+    models: "provider inventory", environment: "resource inventory and Doctor", workflow: "native role events",
+    editor: "verified read-only source", preview: "bound native impact", algorithms: "native family catalog",
+    research: "published evidence", "single-core": "historical core catalogue", multicore: "live impact preview",
+  });
   for (const [route, entry] of routes) {
     await nav(route, decoder.id);
     await heading(route === "demo" ? "Academic Demonstration" : entry.title).waitFor();

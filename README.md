@@ -21,7 +21,7 @@ bash scripts/release.sh stop
 
 Yerel grafik arayüz, mevcut `serve` komutunun `--workbench` seçeneğiyle açılır. Profil seçimi, iş kuyruğu, formel kanıt, alan ve zamanlama ölçümü, RTL farkı ve karşı örnek VCD'si tek çalışma alanından erişilebilir. [Arayüz kurulumu ve doğrulama kayıtları](docs/ACADEMIC_DEMO_FRONTEND.md).
 
-UI-01 Workbench, native hedef ve bütçe ayarlarını, instance önizlemeyi, kaynak ve ZIP indirmelerini ve gerçek model çağrılarını mevcut Stitch ekranlarına bağlar. [Entegrasyon ve tarayıcı kabulü](docs/UI01_FRONTEND_INTEGRATION.md) · [22 rota ve API kapsamı](docs/UI01_ROUTE_API_COVERAGE.md).
+Workbench, izinli RTL profillerinin yanında kullanıcı kaynaklarını da top, parametre ve bağımlılık konfigürasyonuyla kabul eder. Project Import Wizard değişmez bir kaynak revizyonu kaydeder. Yerel Inspect Design ve Optimization Studio mevcut EDA zincirine bağlıdır. [22 rota ve API kapsamı](docs/UI02_ROUTE_API_COVERAGE.md) · [Import ve kaynak güvenliği](docs/UI02_IMPORT_AND_SECURITY.md) · [UI-01 kabulü](docs/UI01_FRONTEND_INTEGRATION.md).
 
 İki sabit çevrimdışı llama.cpp modeliyle ALU aday üretimini, karşı örnekle onarımı ve danışman incelemesini çalıştırmak için yerel model başlatıcısı kullanılabilir. [UI-02 kurulumu ve kanıtlar](docs/ACADEMIC_DEMO_UI_02.md).
 

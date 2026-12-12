@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "release": "0.18.0-rc.1",
+  "release": "0.18.0-rc.2",
   "platform": "Ubuntu 24.04 x86-64",
   "scenario_limits_seconds": {
     "A": 120,
