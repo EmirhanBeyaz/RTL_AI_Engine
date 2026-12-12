@@ -4,6 +4,7 @@ import { candidateOrigin, chosen, comparable, errorText, live, number, operation
   seconds, strategyText } from "./model.js";
 import { activity, modelManager, profileRouting, workflow } from "./model-views.js";
 import { parseVcd } from "./vcd.js";
+import { environment, instancePanel, isRemote, optimizationFields, outcomes, recordedPanels, storedImpact } from "./integration.js";
 
 function jump(view, ctx, label, kind, trial = ctx.trial?.name) {
   return link(label, href(view, ctx.job?.id, trial), kind);
@@ -23,15 +24,18 @@ function selectedSummary(ctx) {
   const best = chosen(ctx.result, job);
   const title = best ? (best.name === "reference" ? "Reference retained" : "Selected candidate") : "Selected job";
   const fields = pairs([["Profile", job.profile], ["Operation", job.operation], ["Lifecycle", badge(job.status)],
-    ["Native result", badge(job.outcome?.native_status)], ["Elapsed", seconds(job)]]);
+    ["Native result", badge(job.outcome?.native_status)], ["Elapsed", seconds(job)], ["Stage", job.progress?.stage]]);
   return panel("Run overview", h("div", { class: "run-overview" }, fields, h("div", { class: "selection" },
     h("span", { class: "subtle" }, title), h("strong", { class: "mono" }, best?.name ?? job.id.slice(0, 12)),
     job.error_code && note(errorText({ code: job.error_code }), "error"),
     h("div", { class: "actions" }, jump("jobs", ctx, "Job details"),
       job.outcome?.result && jump("evidence", ctx, "View evidence", "button"),
-      job.operation === "optimize" && job.outcome?.result && jump("workflow", ctx, "View workflow", "button"),
+      ["optimize", "optimize_instance"].includes(job.operation) && job.outcome?.result &&
+        jump("workflow", ctx, "View workflow", "button"),
       ["QUEUED", "RUNNING"].includes(job.status) &&
-        button("Cancel job", () => ctx.actions.cancel(job.id), { kind: "danger", disabled: ctx.cancelBusy })))));
+        button("Cancel job", () => ctx.actions.cancel(job.id), { kind: "danger", disabled: ctx.cancelBusy }),
+      ["FAILED", "TIMEOUT", "INTERRUPTED"].includes(job.status) &&
+        button("Retry original request", () => ctx.actions.retry(job.id), { disabled: ctx.retryBusy })))));
 }
 
 function launchForm(ctx) {
@@ -40,7 +44,7 @@ function launchForm(ctx) {
   if (!profile) return panel("Run configuration", note("No profiles available."));
   const meta = profile.optimization;
   const policy = meta?.policy;
-  const remote = ctx.operation === "optimize" && profile.optimize_requires_remote_source;
+  const remote = isRemote(profile, ctx.operation, ctx.draft.provider);
   return panel("Run configuration", h("form", {
     class: "run-form",
     onsubmit: event => { event.preventDefault(); ctx.actions.submit(); },
@@ -64,10 +68,13 @@ function launchForm(ctx) {
       ["Area cap", policy?.max_area_um2 == null ? "—" : `${number(policy.max_area_um2)} µm²`],
       ["Budget", meta ? `${meta.max_candidates} candidates · ${meta.runtime_seconds} s total · ${meta.candidate_seconds} s per candidate` : "—"],
     ]), ctx.operation === "optimize" && profileRouting(profile)),
-  remote && h("label", { class: "permission" }, h("input", { type: "checkbox", checked: ctx.consent,
+  optimizationFields(ctx),
+  remote && h("label", { class: "permission" }, h("input", { id: "remote-consent", type: "checkbox", checked: ctx.consent,
     onchange: event => ctx.actions.consent(event.target.checked) }),
   "Authorize sharing the target RTL with this profile’s configured remote provider."),
-  h("div", { class: "submit-row" }, h("button", { type: "submit", class: "primary", id: "submit-job",
+  h("div", { class: "submit-row" }, ctx.operation === "optimize_instance"
+    ? button("Open instance preview", () => ctx.actions.go("preview"), { kind: "primary" })
+    : h("button", { type: "submit", class: "primary", id: "submit-job",
     disabled: ctx.submitBusy || !ctx.operation || (remote && !ctx.consent) },
   ctx.submitBusy ? "Submitting…" : operationText[ctx.operation] ?? "Start job"))));
 }
@@ -97,7 +104,7 @@ function candidates(ctx) {
         number(measure?.metrics?.standard_cell_area_um2), number(measure?.metrics?.delay_ns, 6),
         best?.name === trial.name ? badge("SELECTED") : rank.includes(trial.name) ? `Rank ${rank.indexOf(trial.name) + 1}` : "—"];
     }))),
-  ctx.result.attempts?.length > 0 && panel("Candidate attempts",
+    outcomes(ctx), ctx.result.attempts?.length > 0 && panel("Candidate attempts",
     table(["Attempt", "Outcome", "Origin", "Detail"], ctx.result.attempts.map(attempt => [
       attempt.name, badge(attempt.status), candidateOrigin(ctx.result, attempt.name),
       attempt.region_edit ? h("div", { class: "job-label" },
@@ -142,6 +149,7 @@ function metrics(ctx) {
     ["Worst setup slack", "worst_slack_ns", "ns", 6],
     ["Worst hold slack", "hold_worst_slack_ns", "ns", 6],
     ["Mapped cells", "technology_cell_count", "cells", 0],
+    ["Activity-qualified power", "power_mw", "mW", 6],
   ];
   const rows = definitions.map(([label, key, unit, precision]) => [
     label, unit, number(base[key], precision), number(candidate[key], precision),
@@ -168,6 +176,7 @@ function artifactPreview(ctx) {
   if (!asset) return note("Choose a recorded artifact to view its contents.");
   if (asset.loading) return note("Reading the verified artifact…");
   if (asset.error) return note(errorText(asset.error), "error");
+  if (asset.zip) return note("Verified project archive. Download to reimport its source manifest.");
   if (asset.id.endsWith(".counterexample")) {
     try {
       return waveform(parseVcd(asset.text));
@@ -192,7 +201,13 @@ function evidence(ctx) {
     ctx.job.outcome?.result && h("div", { class: "actions" }, button("View native JSON", ctx.actions.native, { disabled: !ctx.result }),
       h("code", { class: "hash" }, ctx.job.outcome.result.sha256))),
     ctx.asset && panel(ctx.asset.id, artifactPreview(ctx),
-      typeof ctx.asset.text === "string" && button("Download artifact", ctx.actions.download)),
+      ctx.asset.bytes && button("Download artifact", ctx.actions.download)),
+    ctx.result?.export && panel("Project export", pairs([
+      ["Reimport", badge(ctx.result.export.reimport ?? ctx.result.export.status)],
+      ["Selection", ctx.result.export.selection_accepted === false ? "Verified, outside objective selection" :
+        ctx.result.export.selection_accepted === true ? "Engine selection" : "—"],
+      ["Detail", ctx.result.export.reason],
+    ])),
     panel("Integrity scope", note("The engine verifies the recorded digest before serving these artifacts."),
       note("Historical archive audit is independent of the selected job and has no API feed.")));
 }
@@ -207,6 +222,16 @@ function diff(ctx) {
   choices.length ? viewed ? artifactPreview(ctx) : note("Select an artifact for this snapshot.") :
     note("No RTL diff or replay-backed waveform was recorded for this snapshot."),
   viewed && typeof ctx.asset.text === "string" && button("Download artifact", ctx.actions.download));
+}
+
+function sourceViewer(ctx) {
+  const files = Object.entries(ctx.job?.outcome?.sources ?? {});
+  if (!files.length) return panel("Snapshot sources", note("Select an inspection or evaluation job with recorded source files."));
+  return panel("Snapshot sources",
+    table(["Snapshot", "Source path", "SHA-256"], files.map(([id, info]) => [info.snapshot,
+      artifactButton(ctx, id, info.file), h("code", { class: "hash" }, ctx.job.outcome.artifacts[id]?.sha256)])),
+    ctx.asset && files.some(([id]) => id === ctx.asset.id) &&
+      [artifactPreview(ctx), ctx.asset.bytes && button("Download artifact", ctx.actions.download)]);
 }
 
 function structure(ctx, analysis = false) {
@@ -321,6 +346,9 @@ function demo(ctx) {
       { kind: "primary" }) : jump("launcher", ctx, "Choose profile", "button"),
       jump("formal", ctx, "Review proof", "button"),
       jump("metrics", ctx, "Review measurement", "button"))),
+    panel("Other available demo profiles", h("div", { class: "actions" },
+      ctx.profiles.filter(profile => profile.name === "alu4" || profile.operations.includes("optimize_instance") ||
+        profile.optimization?.model_routing).map(profile => button(profile.name, () => configure(profile.name))))),
     experiments.length > 0 && panel("Live CV32E40P decoder experiments",
       note("The two strategies start from the pinned reference. The replay control begins with the declared failing RTL file."),
       h("div", { class: "actions" }, experiments.map(([name, label]) => button(label, () => configure(name))))),
@@ -359,19 +387,24 @@ export function workspace(ctx) {
         profile.top, profile.operations.join(" · ")]))), panel("Recent jobs", jobTable(ctx, ctx.jobs.slice(0, 8)))],
     jobs: () => [selectedSummary(ctx), panel("Recent jobs", jobTable(ctx))],
     demo: () => demo(ctx),
-    hardware: () => structure(ctx),
+    hardware: () => [structure(ctx), sourceViewer(ctx), ctx.profile?.operations.includes("optimize_instance") && instancePanel(ctx)],
     analysis: () => structure(ctx, true),
     candidates: () => candidates(ctx),
-    editor: () => regionEditor(ctx),
+    editor: () => [sourceViewer(ctx), regionEditor(ctx)],
     formal: () => formal(ctx),
-    metrics: () => metrics(ctx),
+    metrics: () => [metrics(ctx), outcomes(ctx), recordedPanels(ctx)],
     diff: () => diff(ctx),
     evidence: () => evidence(ctx),
     history: () => panel("Recent jobs in this engine database", jobTable(ctx)),
     models: () => modelManager(ctx),
     workflow: () => workflow(ctx, selection(ctx)),
-    environment: () => panel("Engine connection", pairs([["Transport", "Local HTTP · same origin"], ["Origin", location.origin],
-      ["Profile count", ctx.profiles.length], ["Tool evidence", ctx.result?.tools ? "Available in selected result" : "No result loaded"]])),
+    environment: () => environment(ctx),
+    preview: () => [storedImpact(ctx), instancePanel(ctx)],
+    import: () => panel("Registered projects", note("Add trusted RTL and its manifest on the local engine, then restart with the updated profile inventory."),
+      table(["Profile", "Top", "Source target"], ctx.profiles.map(profile => [profile.name, profile.top, profile.target_file])),
+      jump("launcher", ctx, "Open Project Launcher", "button")),
+    "single-core": () => [panel("Core acceptance scope", note("Full-core RTL → mapped and CG-C remain open.")), instancePanel(ctx, true)],
+    multicore: () => instancePanel(ctx, true),
   };
   return [intro, err, ctx.resultError && note(errorText(ctx.resultError), "error"), views[current.id]()];
 }

@@ -7,7 +7,7 @@ export const jobId = value => typeof value === "string" && /^[a-f0-9]{32}$/.test
 const name = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(value);
 const sha = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const lifecycle = new Set(["QUEUED", "RUNNING", "CANCELLING", "CANCELLED", "COMPLETED", "FAILED", "TIMEOUT", "INTERRUPTED"]);
-const operations = new Set(["inspect", "evaluate", "optimize"]);
+const operations = new Set(["inspect", "evaluate", "optimize", "optimize_instance"]);
 export const artifactId = value => typeof value === "string" && /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(value);
 
 export class ApiError extends Error {
@@ -47,7 +47,8 @@ export function decodeResult(value, job) {
     requireShape(value.kind === "design_inspection" && value.schema_version === 1 &&
       typeof value.proof === "string" && typeof value.measurement === "string", "UNSUPPORTED_RESULT_SCHEMA");
   } else {
-    requireShape((job.operation === "optimize" ? value.kind === "module_optimization" && value.schema_version === 1
+    const kind = { optimize: "module_optimization", optimize_instance: "instance_optimization" }[job.operation];
+    requireShape((kind ? value.kind === kind && value.schema_version === 1
       : [2, 6].includes(value.schema_version) && value.kind === undefined) &&
       value.run_id === job.outcome.run_id && Array.isArray(value.trials) &&
       value.trials.every(trial => isObject(trial) && name(trial.name)) &&
@@ -60,9 +61,11 @@ export function decodeResult(value, job) {
 
 export function createApi(onUnauthorized, fetcher = fetch) {
   let credential = "";
+  let authorization = 0;
 
-  async function request(path, method = "GET", body, raw = false) {
-    const headers = { Authorization: `Bearer ${credential}` };
+  async function request(path, method = "GET", body, raw = false, extra = {}) {
+    const generation = authorization;
+    const headers = { Authorization: `Bearer ${credential}`, ...extra };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     let response;
     try {
@@ -73,7 +76,7 @@ export function createApi(onUnauthorized, fetcher = fetch) {
     }
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
-      if (response.status === 401) onUnauthorized();
+      if (response.status === 401 && generation === authorization) onUnauthorized();
       throw new ApiError(response.status, typeof data.error === "string" ? data.error : "HTTP_ERROR");
     }
     if (raw) return new Uint8Array(await response.arrayBuffer());
@@ -86,8 +89,8 @@ export function createApi(onUnauthorized, fetcher = fetch) {
   }
 
   return {
-    authorize(value) { credential = value; },
-    clear() { credential = ""; },
+    authorize(value) { credential = value; authorization++; },
+    clear() { credential = ""; authorization++; },
     async profiles() {
       const data = await request("profiles");
       requireShape(Array.isArray(data?.profiles) && data.profiles.every(profile));
@@ -103,8 +106,37 @@ export function createApi(onUnauthorized, fetcher = fetch) {
       requireShape(job.id === id, "RESULT_JOB_MISMATCH");
       return job;
     },
-    async submit(body) { return decodeJob(await request("jobs", "POST", body)); },
+    async submit(body, key) {
+      return decodeJob(await request("jobs", "POST", body, false, key ? { "Idempotency-Key": key } : {}));
+    },
     async cancel(id) { return decodeJob(await request(`${jobPath(id)}/cancel`, "POST")); },
+    async retry(id, key, remote = false) {
+      return decodeJob(await request(`${jobPath(id)}/retry`, "POST", undefined, false, {
+        "Idempotency-Key": key, ...(remote ? { "Allow-Remote-Source": "true" } : {}),
+      }));
+    },
+    async environment() { return request("environment"); },
+    async providers() { return request("providers"); },
+    async providerHealth(profile, provider) {
+      return request("provider-health", "POST", { profile, ...(provider ? { provider } : {}) });
+    },
+    async catalog(profile) {
+      requireShape(!profile || name(profile), "INVALID_INSTANCE_PROFILE");
+      const data = await request(profile ? `instance-catalog?profile=${encodeURIComponent(profile)}` : "instance-catalog");
+      requireShape(data?.hierarchy?.schema === "rtl_instance_optimization_v1" &&
+        isObject(data.hierarchy.instances) && isObject(data.operations));
+      return data;
+    },
+    async impact(profile, body) {
+      const data = await request("instance-impact", "POST", profile ? { profile, request: body } : body);
+      requireShape(data?.status === "PASS" && isObject(data.direct) && Array.isArray(data.protected) &&
+        (profile ? sha(data.preview_sha256) : true));
+      return data;
+    },
+    async report(report) {
+      requireShape(["timing-analysis", "physical-evaluation"].includes(report));
+      return request(report);
+    },
     async result(job) {
       const bytes = await request(`${jobPath(job.id)}/result`, "GET", undefined, true);
       const text = new TextDecoder().decode(bytes);

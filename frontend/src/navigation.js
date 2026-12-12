@@ -20,12 +20,12 @@ export const groups = [
     ["environment", "Environment", "⚙", "readonly"],
     ["workflow", "Multi-Model Workflow", "⋈", "readonly"],
     ["editor", "RTL Editor", "</>", "readonly"],
-    ["import", "Project Import Wizard", "⇧", "planned", "The current service exposes operator-defined project profiles."],
-    ["preview", "Optimization Preview", "⌖", "planned", "Opportunity prediction awaits a validated method."],
+    ["import", "Project Import Wizard", "⇧", "readonly"],
+    ["preview", "Optimization Preview", "⌖", "live"],
     ["algorithms", "Algorithm Registry", "⊕", "planned", "The original research algorithm is not selected."],
     ["research", "Research Lab", "△", "planned", "Experiment design and statistical analysis remain future work."],
-    ["single-core", "Single-Core Architecture", "▧", "planned", "Full-core equivalence remains an open verification obligation."],
-    ["multicore", "Multicore Architecture", "⊞", "planned", "Cluster topology, arbitration and workload experiments are planned."],
+    ["single-core", "Single-Core Architecture", "▧", "readonly"],
+    ["multicore", "Multicore Architecture", "⊞", "readonly"],
   ]],
 ];
 

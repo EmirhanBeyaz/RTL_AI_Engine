@@ -6,7 +6,8 @@ export const number = (value, digits = 3) => typeof value === "number" && Number
 export function tone(status) {
   if (["PASS", "IMPROVED", "VERIFIED_IMPROVEMENT", "COMPLETED", "OBSERVED"].includes(status)) return "good";
   if (["FAIL", "ERROR", "FAILED", "INVALID_CANDIDATE", "PROVIDER_ERROR"].includes(status)) return "bad";
-  if (["TIMEOUT", "UNKNOWN", "PARTIAL", "PASS_WITH_WARNINGS", "INTERRUPTED", "CANCELLED"].includes(status)) return "warn";
+  if (["TIMEOUT", "UNKNOWN", "PARTIAL", "PASS_WITH_WARNINGS", "INTERRUPTED", "CANCELLED", "BLOCKED", "INCONCLUSIVE",
+    "NOT_EVALUABLE", "NO_FEASIBLE_SOLUTION"].includes(status)) return "warn";
   if (["QUEUED", "RUNNING", "CANCELLING", "READY", "VERIFIED_NO_IMPROVEMENT"].includes(status)) return "active";
   return "neutral";
 }
@@ -29,6 +30,12 @@ export function chosen(result, job) {
   if (!trial || (job.operation === "optimize" &&
       (result.sources_unchanged !== true || result.measurement_inputs_unchanged !== true ||
         result.tool_and_recipe_inputs_unchanged !== true))) return null;
+  if (job.operation === "optimize_instance" || result.objective_result) {
+    if (result.objective_result?.selected !== trial.name) return null;
+    return trial.name === "reference" ? trial : result.optimization_success === true &&
+      result.objective_result.observations?.some(row => row.name === trial.name && row.fully_accepted === true) &&
+      trial.equivalence?.status === "PASS" && provenMeasurement(trial) ? trial : null;
+  }
   if (trial.name === "reference") return trial;
   const measure = provenMeasurement(trial);
   return trial.eligible === true && trial.equivalence?.status === "PASS" &&
@@ -112,7 +119,8 @@ export function matchingCall(events, role, provider) {
     call.provider?.location === provider.location && call.provider?.deployment_sha256 === provider.deployment_sha256);
 }
 
-export const operationText = { inspect: "Inspect Design", evaluate: "Evaluate", optimize: "Start Optimization" };
+export const operationText = { inspect: "Inspect Design", evaluate: "Evaluate", optimize: "Start Optimization",
+  optimize_instance: "Optimize Instances" };
 
 export function errorText(error) {
   const code = error?.code || "UNEXPECTED_ERROR";
@@ -128,6 +136,14 @@ export function errorText(error) {
     RESULT_JOB_MISMATCH: "The result could not be matched to the selected job.",
     JOB_NOT_FOUND: "The selected job is unavailable in this engine database.",
     WORKER_RESTARTED: "The worker restarted before the job finished.",
+    RETRY_UNAVAILABLE: "The original request has already been retried or is ineligible for retry.",
+    STALE_INSTANCE_PREVIEW: "The sealed impact preview is stale. Refresh the catalogue and preview the scope again.",
+    STALE_INSTANCE_SOURCE: "The source differs from the sealed catalogue. Ask the operator to reload the profile.",
+    CHOOSE_INSTANCE_TARGET: "Choose a target for every edit before requesting an impact preview.",
+    INSTANCE_IMPACT_OUTSIDE_SCOPE: "The selected edits extend beyond the chosen design scope.",
+    INSUFFICIENT_DISK: "The job did not start or stopped at the configured disk reserve.",
+    INVALID_OBJECTIVE_OR_BUDGET: "Check the selected objective, hard constraints and profile budget limits.",
+    INSTANCE_ANALYSIS_UNAVAILABLE: "The operator has not registered historical instance evidence.",
     REMOTE_SOURCE_PERMISSION_REQUIRED: "This profile requires explicit permission to share RTL with its remote providers.",
   })[code] ?? code;
 }

@@ -27,7 +27,7 @@ a:hover { color: #d0f0ff; }
 :focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 h1, h2, p { margin: 0; }
 button, input, select { font: inherit; }
-button, .button, select, input[type="password"] {
+button, .button, select, input[type="password"], input[type="number"] {
   border: 1px solid var(--line-strong); border-radius: 6px; background: #131e2c; color: var(--ink);
   min-height: 34px; padding: 5px 11px;
 }
@@ -38,7 +38,7 @@ button.primary { border-color: var(--cyan); background: var(--cyan); color: #081
 button.primary:hover:enabled { background: #8bdcff; }
 button.danger { color: var(--red); }
 button.active { background: var(--cyan-bg); border-color: var(--cyan); }
-select, input[type="password"] { width: 100%; min-width: 0; }
+select, input[type="password"], input[type="number"] { width: 100%; min-width: 0; }
 select { padding-right: 18px; }
 label { display: grid; gap: 6px; font-weight: 550; }
 input[type="range"] { width: 100%; }

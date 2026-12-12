@@ -4,6 +4,7 @@ import { createApi, decodeJob, decodeResult } from "../src/api.js";
 import { candidateOrigin, chosen, comparable, matchingCall, modelEvents, number, tone } from "../src/model.js";
 import { href, parseRoute, routes } from "../src/navigation.js";
 import { parseVcd, timeLabel, valueAt } from "../src/vcd.js";
+import { instanceRequest, isRemote, jobSettings } from "../src/integration.js";
 
 const ID = "0".repeat(32);
 const DIGEST = "a".repeat(64);
@@ -187,4 +188,55 @@ test("malformed and unsupported VCD fail explicitly", () => {
   for (const source of ["<not vcd>", `${header} #2 0& #1`, `${header} #1 b00110 !`, `${header} r22 !`]) {
     assert.throws(() => parseVcd(source));
   }
+});
+
+test("job options preserve a zero hard constraint and require consent for the chosen remote route", () => {
+  const profile = { top: "alu4", optimize_requires_remote_source: false, optimization: {
+    allow_objective_override: true, model_routing: { schema_version: 2, generator_choices: {
+      gpu: { requires_remote_source: false }, cloud: { requires_remote_source: true },
+    } },
+  } };
+  const draft = { mode: "balanced", max_area_um2: "0", provider: "cloud", calls: "2", candidates: "1", export: true };
+  assert.equal(isRemote(profile, "optimize", "cloud"), true);
+  assert.equal(isRemote(profile, "optimize_instance", "cloud"), false);
+  assert.deepEqual(jobSettings(profile, "optimize", draft), {
+    objective_policy: { schema_version: 1, mode: "balanced", scope: { kind: "module", target: "alu4" },
+      constraints: { max_area_um2: 0 }, weights: { delay_ns: 1, standard_cell_area_um2: 1, power_mw: 0 } },
+    budget: { candidates: 1 }, model_provider: "cloud", provider_budget: { calls: 2 }, export_selected: true,
+  });
+});
+
+test("hybrid preview retains both edit policies and the explicit design scope", () => {
+  const editScope = (kind, id) => JSON.stringify({ kind, id });
+  const configured = { policy: "hybrid", designScope: editScope("instance-group", "edits"),
+    sharedScope: editScope("module-definition", "mux"), "instance-specificOp": "alternate_mux",
+    "instance-specificScope": editScope("single-instance", "top/c") };
+  const plan = instanceRequest({ hierarchy: { top: "top" }, operations: { typed_mux: {}, alternate_mux: {} } }, configured);
+  assert.deepEqual(plan.scope, { kind: "instance-group", id: "edits" });
+  assert.deepEqual(plan.edits.map(edit => [edit.policy, edit.operation, edit.scope.id]),
+    [["shared", "typed_mux", "mux"], ["instance-specific", "alternate_mux", "top/c"]]);
+});
+
+test("instance selection requires the native objective gate and proof, not the display rank", () => {
+  const trial = candidate();
+  const job = makeJob({ operation: "optimize_instance" });
+  const data = { ...result(trial), objective_result: { selected: trial.name,
+    observations: [{ name: trial.name, fully_accepted: false }] } };
+  assert.equal(chosen(data, job), null);
+  data.objective_result.observations[0].fully_accepted = true;
+  assert.equal(chosen(data, job), trial);
+  data.objective_result.selected = null;
+  assert.equal(chosen(data, job), null);
+});
+
+test("a late unauthorized response cannot disconnect a newer credential", async () => {
+  let resolveRequest;
+  let unauthorized = 0;
+  const api = createApi(() => unauthorized++, () => new Promise(resolve => { resolveRequest = resolve; }));
+  api.authorize("first-credential");
+  const call = api.profiles();
+  api.authorize("new-credential");
+  resolveRequest(new Response(JSON.stringify({ error: "AUTHENTICATION_REQUIRED" }), { status: 401 }));
+  await assert.rejects(call, /AUTHENTICATION_REQUIRED/);
+  assert.equal(unauthorized, 0);
 });

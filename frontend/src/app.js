@@ -3,6 +3,7 @@ import { badge, button, h, link } from "./components.js";
 import { live, pickedTrial } from "./model.js";
 import { groups, href, parseRoute } from "./navigation.js";
 import { inspector, workspace } from "./views.js";
+import { isRemote, jobSettings } from "./integration.js";
 
 const els = Object.fromEntries(["topbar", "layout", "navigation", "workspace", "inspector", "statusbar", "announcement"]
   .map(name => [name, document.getElementById(name)]));
@@ -11,17 +12,34 @@ const state = {
   connected: false, consent: false, error: null, connectBusy: false, submitBusy: false, cancelBusy: false,
   result: null, resultError: null, resultLoading: false, resultKey: null, asset: null,
   nativeArtifact: null,
+  draft: {}, remoteData: {}, instanceDraft: {}, instancePreview: null, retryBusy: false,
   compact: false, hideInspector: false,
   inspectorWidth: 294,
 };
 let session = 0;
 let pollTimer;
 let refreshing = false;
+const submissionKeys = new Map();
 const api = createApi(() => disconnect(new ApiError(401, "AUTHENTICATION_REQUIRED")));
 const actions = {
   connect, refresh: () => refresh(true), profile: selectProfile, operation: selectOperation,
   consent: value => { state.consent = value; render(); },
-  submit, cancel, asset: loadArtifact, download, native: nativeJson,
+  submit, cancel, retry, asset: loadArtifact, download, native: nativeJson,
+  setting: (field, value, redraw = false) => {
+    state.draft[field] = value;
+    if (field === "provider") state.consent = false;
+    if (redraw) render();
+  },
+  read: readIntegration, impact: previewImpact,
+  invalidImpact: key => {
+    state.instancePreview = { key, error: new ApiError(0, "CHOOSE_INSTANCE_TARGET") };
+    render();
+  },
+  editInstance: (key, field, value) => {
+    state.instanceDraft[key] = { ...state.instanceDraft[key], [field]: value };
+    state.instancePreview = null;
+    render();
+  },
   go: view => navigate(view, state.route.job, state.route.trial),
   trial: name => navigate(state.route.view, state.route.job, name),
   resizeInspector: width => {
@@ -121,8 +139,10 @@ function disconnect(error = null) {
   api.clear();
   clearTimeout(pollTimer);
   refreshing = false;
+  submissionKeys.clear();
   Object.assign(state, { connected: false, profiles: [], jobs: [], selectedJob: null, error,
-    connectBusy: false, submitBusy: false, cancelBusy: false, consent: false });
+    connectBusy: false, submitBusy: false, cancelBusy: false, consent: false, retryBusy: false,
+    draft: {}, remoteData: {}, instanceDraft: {}, instancePreview: null });
   resetResult();
   render();
 }
@@ -131,14 +151,17 @@ function selectProfile(name) {
   const profile = state.profiles.find(item => item.name === name);
   if (!profile) return;
   state.profileName = name;
-  state.operation = profile.operations.includes("optimize") ? "optimize" : profile.operations[0];
+  state.operation = ["optimize", "optimize_instance"].find(op => profile.operations.includes(op)) ?? profile.operations[0];
   state.consent = false;
+  state.draft = {};
+  state.instancePreview = null;
   render();
 }
 
 function selectOperation(operation) {
   state.operation = operation;
   state.consent = false;
+  state.draft = {};
   render();
 }
 
@@ -180,11 +203,10 @@ async function refresh(manual) {
   const key = state.route.job;
   try {
     const jobs = await api.jobs();
-    let selected = jobs.find(item => item.id === key) ?? null;
-    if (key && !selected) selected = await api.job(key);
+    const selected = key ? await api.job(key) : null;
     if (current !== session) return;
     const redraw = manual || state.error || JSON.stringify(jobs) !== JSON.stringify(state.jobs) ||
-      selected?.status !== state.selectedJob?.status;
+      JSON.stringify(selected) !== JSON.stringify(state.selectedJob);
     state.jobs = jobs;
     if (state.route.job === key) state.selectedJob = selected;
     state.error = null;
@@ -212,6 +234,7 @@ async function readResult(job, retry) {
   state.resultKey = key;
   state.resultLoading = true;
   state.resultError = null;
+  state.result = state.nativeArtifact = null;
   render();
   try {
     const { value, text, bytes } = await api.result(job);
@@ -234,30 +257,109 @@ function retainJob(job) {
   state.selectedJob = job;
 }
 
-async function submit() {
-  const { profile, operation, consent } = context();
+function requestKey(identity) {
+  if (!submissionKeys.has(identity)) submissionKeys.set(identity, crypto.randomUUID());
+  return submissionKeys.get(identity);
+}
+
+async function submit(override, preview) {
+  const { profile, operation: chosenOperation, consent, draft } = context();
+  const operation = override ?? chosenOperation;
   if (!state.connected || state.submitBusy || !profile?.operations.includes(operation)) return;
-  const remote = operation === "optimize" && profile.optimize_requires_remote_source;
+  if (operation === "optimize_instance" && (!preview?.value?.preview_sha256 || preview !== state.instancePreview ||
+      preview.value.profile_sha256 !== profile.profile_sha256)) return;
+  const settings = jobSettings(profile, operation, draft);
+  const remote = isRemote(profile, operation, settings.model_provider);
   if (remote && !consent) return;
+  const body = { profile: profile.name, operation, ...settings, ...(remote ? { allow_remote_source: true } : {}),
+    ...(preview ? { instance_request: preview.request, preview_sha256: preview.value.preview_sha256 } : {}) };
+  const key = JSON.stringify(body);
   const current = session;
   state.submitBusy = true;
   state.error = null;
   render();
   try {
-    const job = await api.submit({ profile: profile.name, operation, ...(remote ? { allow_remote_source: true } : {}) });
+    const job = await api.submit(body, requestKey(key));
     if (current !== session) return;
+    submissionKeys.delete(key);
     retainJob(job);
     state.consent = false;
     navigate("studio", job.id);
     els.announcement.textContent = `${operation} job accepted.`;
   } catch (error) {
-    if (current === session) state.error = error;
+    if (current === session) {
+      state.error = error;
+      if (preview && ["STALE_INSTANCE_PREVIEW", "STALE_INSTANCE_SOURCE"].includes(error.code)) state.instancePreview = null;
+      if (error.status && error.status < 500) submissionKeys.delete(key);
+    }
   } finally {
     if (current === session) {
       state.submitBusy = false;
       render();
       schedule();
     }
+  }
+}
+
+async function retry(id) {
+  if (!state.connected || state.retryBusy) return;
+  const remote = context().job?.remote_source_authorized === true;
+  if (remote && !window.confirm("Authorize sharing the target RTL with the original remote route for this retry?")) return;
+  const current = session;
+  const key = "retry:" + id;
+  state.retryBusy = true;
+  state.error = null;
+  render();
+  try {
+    const job = await api.retry(id, requestKey(key), remote);
+    if (current !== session) return;
+    retainJob(job);
+    navigate("jobs", job.id);
+    schedule();
+  } catch (error) {
+    if (current === session) state.error = error;
+  } finally {
+    if (current === session) {
+      state.retryBusy = false;
+      render();
+    }
+  }
+}
+
+async function readIntegration(kind, profile = null, provider = null) {
+  const key = kind === "catalog" ? (profile ? "catalog:" + profile : "history-catalog") :
+    kind === "provider-health" ? `provider-health:${profile}:${provider ?? ""}` : kind;
+  if (!state.connected || state.remoteData[key]?.loading) return;
+  const current = session;
+  const pending = { loading: true };
+  state.remoteData[key] = pending;
+  if (kind === "catalog" && state.instancePreview?.key === key) state.instancePreview = null;
+  render();
+  try {
+    pending.value = kind === "catalog" ? await api.catalog(profile) :
+      kind === "provider-health" ? await api.providerHealth(profile, provider) :
+      kind === "environment" ? await api.environment() :
+      kind === "providers" ? await api.providers() : await api.report(kind);
+  } catch (error) {
+    pending.error = error;
+  } finally {
+    pending.loading = false;
+    if (current === session) render();
+  }
+}
+
+async function previewImpact(key, profile, request) {
+  const current = session;
+  const pending = { key, request, loading: true };
+  state.instancePreview = pending;
+  render();
+  try {
+    pending.value = await api.impact(profile, request);
+  } catch (error) {
+    pending.error = error;
+  } finally {
+    pending.loading = false;
+    if (current === session && state.instancePreview === pending) render();
   }
 }
 
@@ -283,12 +385,13 @@ async function cancel(id) {
 async function loadArtifact(id) {
   const job = context().job;
   if (!job?.outcome?.artifacts?.[id]) return;
-  const asset = { job: job.id, id, loading: true };
+  const zip = ["design-export", "verified-candidate-export"].includes(id);
+  const asset = { job: job.id, id, loading: true, zip };
   state.asset = asset;
   render();
   try {
     asset.bytes = await api.artifact(job.id, id);
-    asset.text = new TextDecoder().decode(asset.bytes);
+    if (!zip) asset.text = new TextDecoder().decode(asset.bytes);
   } catch (error) {
     asset.error = error;
   } finally {
@@ -305,9 +408,9 @@ function nativeJson() {
 
 function download() {
   const { asset } = state;
-  if (typeof asset?.text !== "string") return;
-  const suffix = asset.id.endsWith(".counterexample") ? ".vcd" : asset.id.endsWith(".rtl-diff") ? ".diff" : ".txt";
-  const url = URL.createObjectURL(new Blob([asset.bytes], { type: "application/octet-stream" }));
+  if (!asset?.bytes || context().job?.id !== asset.job) return;
+  const suffix = asset.zip ? ".zip" : asset.id.endsWith(".counterexample") ? ".vcd" : asset.id.endsWith(".rtl-diff") ? ".diff" : ".txt";
+  const url = URL.createObjectURL(new Blob([asset.bytes], { type: asset.zip ? "application/zip" : "application/octet-stream" }));
   const anchor = h("a", { href: url, download: asset.id === "native-result.json" ? asset.id : asset.id + suffix });
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);

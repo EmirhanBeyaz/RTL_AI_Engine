@@ -1,4 +1,4 @@
-import { badge, h, link, note, pairs, panel, table } from "./components.js";
+import { badge, button, h, link, note, pairs, panel, table } from "./components.js";
 import { candidateOrigin, matchingCall, modelEvents, number, provenMeasurement, roleText,
   strategyDetails, strategyText } from "./model.js";
 import { href } from "./navigation.js";
@@ -52,14 +52,26 @@ export function modelManager(ctx) {
   const events = modelEvents(ctx.result);
   const profiles = ctx.profiles.filter(profile => profile.optimization?.model_routing);
   const recorded = ctx.result?.model_routing;
+  const inventory = ctx.remoteData.providers;
   return h("div", { class: "stack" },
     panel("Configured model profiles",
+      button(inventory?.loading ? "Loading…" : "Refresh provider inventory", () => ctx.actions.read("providers"),
+        { disabled: inventory?.loading }),
+      inventory?.error && note(inventory.error.code, "error"),
+      inventory?.value && pairs([["Profiles advertised", inventory.value.profiles?.length]]),
       profiles.length ? profiles.map(profile => {
         const routing = profile.optimization.model_routing;
         const matches = ctx.job?.profile === profile.name && ctx.job.profile_sha256 === profile.profile_sha256;
+        const advertised = Object.values(routing.generator_choices ?? {}).flatMap(choice => choice.providers ?? []);
+        const providers = [...new Map(advertised.map(p => [p.id, p])).values()];
+        const health = (id = "") => ctx.remoteData[`provider-health:${profile.name}:${id}`];
+        const probe = (id, label) => h("div", { class: "actions" },
+          button(label, () => ctx.actions.read("provider-health", profile.name, id || null), { disabled: health(id)?.loading }),
+          health(id)?.value && badge(health(id).value.status), health(id)?.error && note(health(id).error.code, "error"));
         return h("section", { class: "model-profile" },
           h("h3", null, profile.name, " ", badge(routing.mode)),
-          rolesTable(routing, matches ? events : [], true));
+          rolesTable(routing, matches ? events : [], true),
+          probe("", "Probe profile"), providers.map(p => probe(p.id, `Probe ${p.id} · ${p.mode ?? p.location}`)));
       }) : note("The local engine has no model-enabled profiles configured.")),
     panel("Recorded model provenance", recorded ?
       [pairs([["Run", ctx.result.run_id], ["Execution mode", recorded.mode], ["Remote RTL sharing",
@@ -69,7 +81,7 @@ export function modelManager(ctx) {
     panel("Demo acceptance scope", pairs([
       ["LOCAL", "Call status applies to the selected recorded run"],
       ["External SERVER / CLOUD", "Live acceptance pending"],
-      ["GPU", "Hardware acceptance pending"],
+      ["GPU", "Host inventory shows device visibility. Workflow shows measured inference and offload."],
     ])));
 }
 
@@ -120,20 +132,43 @@ export function workflow(ctx, empty) {
   const { result, job } = ctx;
   if (!result) return panel("Workflow execution", empty, h("div", { class: "actions" },
     link("Select a job", href("jobs", job?.id), "button"), link("Configure optimization", href("studio"), "button")));
+  if (result.kind === "instance_optimization") {
+    return panel("Instance workflow", pairs([["Run", result.run_id], ["Provider", result.provider?.provider],
+      ["Location", result.provider?.location], ["Native outcome", badge(result.status)],
+      ["Direct edits", Object.keys(result.instance_preview?.direct ?? {}).length],
+      ["Verification scope", result.formal_scope]]),
+    link("Open native evidence", href("evidence", job.id), "button"));
+  }
   if (result.kind !== "module_optimization") {
     return panel("Workflow execution", note("Select a module optimization job to inspect its workflow."));
   }
+  const executions = result.orchestration?.events?.flatMap(event =>
+    (event.provider_calls ?? []).map(call => [event, call])) ?? [];
   return h("div", { class: "stack" }, panel("Workflow execution",
     pairs([["Profile", job.profile], ["Run", result.run_id], ["Lifecycle", badge(job.status)],
       ["Native outcome", badge(result.status)], ["Candidate policy", strategyText[result.strategy] ?? result.strategy],
       ["Selection policy", strategyText[result.policy?.name] ?? result.policy?.name],
-      ["Stop reason", result.stop_reason]]),
+      ["Stop reason", result.stop_reason], ["Orchestration mode", result.orchestration?.mode],
+      ["Task order", result.orchestration?.task_order?.join(" → ")]]),
     strategyDetails[result.strategy] && note(strategyDetails[result.strategy]),
     strategyDetails[result.policy?.name] && note(strategyDetails[result.policy.name]),
     result.model_routing && rolesTable(result.model_routing, modelEvents(result), false),
     result.model_routing?.roles.review && note("Reviewer feedback is advisory. Native formal and measurement results determine eligibility."),
     h("div", { class: "actions" }, link("Model manager", href("models", job.id), "button"),
       link("Open native evidence", href("evidence", job.id), "button"))),
-  activity(ctx) ?? panel("Candidate provenance", note(result.provider?.provider === "files" ?
-    "This job evaluated existing RTL files." : "The engine recorded no model calls for this job.")));
+  executions.length > 0 && panel("Actual provider calls", table(
+    ["Role / candidate", "Deployment", "Result and fallback", "Resources", "Duration and tokens"],
+    executions.map(([event, call]) => [
+      lines(displayRole(event.role), event.candidate_id, digest(event.submission_context_sha256)),
+      lines(call.provider_id, call.provider, call.location, call.model, digest(call.model_version)),
+      lines(badge(call.status), call.fallback_from && `Fallback from ${call.fallback_from}`),
+      lines(call.resources?.device, call.resources?.native_offload &&
+        `${call.resources.native_offload.offloaded_layers}/${call.resources.native_offload.total_layers} layers offloaded`,
+      call.resources?.vram_release_observed === true && "Process VRAM released"),
+      lines(Number.isFinite(call.duration_seconds) ? `${number(call.duration_seconds)} s` : null,
+        [call.input_tokens, call.output_tokens].some(Number.isInteger) ?
+          `${call.input_tokens ?? "—"} in · ${call.output_tokens ?? "—"} out` : null),
+    ]))),
+  activity(ctx) ?? (executions.length === 0 && panel("Candidate provenance", note(result.provider?.provider === "files" ?
+    "This job evaluated existing RTL files." : "The engine recorded no model calls for this job."))));
 }
