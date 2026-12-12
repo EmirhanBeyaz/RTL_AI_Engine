@@ -50,7 +50,7 @@ export function pairs(entries) {
 
 export function table(columns, rows) {
   if (!rows.length) return note("No records in the selected run.");
-  return h("div", { class: "table-scroll" }, h("table", null,
+  return h("div", { class: "table-scroll", tabindex: "0", role: "region", "aria-label": columns.join(", ") }, h("table", null,
     h("thead", null, h("tr", null, columns.map(label => h("th", { scope: "col" }, label)))),
     h("tbody", null, rows.map(row => h("tr", null, row.map(value => h("td", null, value ?? "—")))))));
 }

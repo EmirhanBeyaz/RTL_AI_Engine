@@ -198,4 +198,9 @@ td button { min-height: 28px; font-size: 11px; text-align: left; justify-content
   .topbar { padding-inline: 7px; gap: 4px; }
   .top-actions { gap: 4px; }
   .brand { font-size: 12px; gap: 4px; }
+  .table-scroll table { min-width: 32rem; }
+  .bar-row { grid-template-columns: minmax(84px, max-content) minmax(40px, 1fr) max-content; gap: 6px; }
+  .statusbar { gap: 8px; padding-inline: 8px; }
+  .statusbar .status-mode { display: none; }
+  .statusbar .badge { flex: none; white-space: nowrap; }
 }
