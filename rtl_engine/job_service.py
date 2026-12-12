@@ -8,11 +8,11 @@ import re
 from threading import Event
 import time
 
-from .candidate_providers import FileProvider, ProviderError
+from .candidate_providers import DeterministicRegionProvider, FileProvider, ProviderError
 from .configuration import load_config, relative_path, source_set
 from .design_inspection import inspect_design
 from .eda_runner import EDARunner, tool_environment
-from .execution import DiskReserve, DiskReserveError, ExecutionBudget, ExecutionStopped, execution_budget, save_json, sha256
+from .execution import DiskReserve, DiskReserveError, ExecutionBudget, ExecutionStopped, execution_budget, native_memory_limit, save_json, sha256
 from .experiment_manager import evaluate, fingerprint
 from .instance_job import _export, _stage, bound_preview, read_bundle, run_instance_job
 from .source_snapshot import SourceSnapshot
@@ -50,6 +50,8 @@ class JobProfile:
     allow_objective_override: bool
     instance_bundle: Path | None = None
     inspection_receipt: Path | None = None
+    imported: bool = False
+    display_name: str | None = None
 
     def unchanged(self):
         return all(path.is_file() and sha256(path) == digest for path, digest in self.inputs.items())
@@ -351,13 +353,29 @@ def _selected_export(config, report, env):
         return {"status": "ERROR", "reason": "EXPORT_REIMPORT_FAILED"}
 
 
+def imported_profile(record, manifest, inputs):
+    settings = record["configuration"]
+    return JobProfile(name=record["id"], manifest=manifest, routes_path=None, target=settings["target"],
+                      operations=("inspect", "optimize"), limits=Limits(1, 70, 30, 1),
+                      policy=ConstrainedMinimum(AREA), inputs=inputs,
+                      digest=fingerprint([record["id"], record["revision_sha256"], sorted(inputs.values())]),
+                      remote=False, top=settings["top"], parameters=settings["parameters"], routing=None,
+                      replay_control=None, strategy=IndependentProposals.name, allow_objective_override=True,
+                      imported=True, display_name=settings["name"])
+
+
 class JobEngine:
     def __init__(self, profiles, store):
         self.profiles = profiles
         self.store = store
+        self.projects = None
+
+    def all_profiles(self):
+        return self.profiles | self.projects.profiles() if self.projects else self.profiles
 
     def catalog(self):
-        return [{"name": p.name, "operations": p.operations, "target_file": p.target,
+        return [{"name": p.name, **({"display_name": p.display_name, "origin": "user_import"} if p.imported else {}),
+                 "operations": p.operations, "target_file": p.target,
                  "profile_sha256": p.digest, "optimize_requires_remote_source": p.remote,
                  "top": p.top, "parameters": dict(p.parameters),
                  "optimization": {"policy": p.policy.describe(), "max_candidates": p.limits.candidates,
@@ -365,15 +383,15 @@ class JobEngine:
                                   "candidate_seconds": p.limits.candidate_seconds,
                                   "candidate_source": ("bound_native_operations" if p.instance_bundle else
                                                        "replay_control" if p.replay_control else
-                                                       "deterministic" if p.routing and
-                                                       p.routing["roles"]["generate"]["provider"] == "deterministic_regions" else
+                                                       "deterministic" if p.imported or (p.routing and
+                                                       p.routing["roles"]["generate"]["provider"] == "deterministic_regions") else
                                                        "model_routes" if p.routing else "files"),
                                   "replay_control": p.replay_control, "model_routing": p.routing,
                                   "strategy": p.strategy,
                                   **({"allow_objective_override": True} if p.allow_objective_override else {}),
                                   **({"max_eda_evaluations": p.limits.eda_evaluations} if p.limits.eda_evaluations is not None else {})}
                  if set(p.operations) & {"optimize", "optimize_instance"} else None}
-                for p in self.profiles.values()]
+                for p in self.all_profiles().values()]
 
     def request(self, data):
         fields = {"profile", "operation", "allow_remote_source", "objective_policy", "budget", "model_provider", "provider_budget",
@@ -381,7 +399,7 @@ class JobEngine:
         if (not isinstance(data, dict) or set(data) - fields or type(data.get("profile")) is not str
                 or type(data.get("operation")) is not str or type(data.get("allow_remote_source", False)) is not bool):
             raise ValueError("INVALID_JOB_REQUEST")
-        profile = self.profiles.get(data["profile"])
+        profile = self.all_profiles().get(data["profile"])
         operation = data["operation"]
         if profile is None or operation not in profile.operations:
             raise ValueError("UNAVAILABLE_PROFILE_OPERATION")
@@ -429,7 +447,7 @@ class JobEngine:
         return request
 
     def _instance_inputs(self, name):
-        profile = self.profiles.get(name)
+        profile = self.all_profiles().get(name)
         if profile is None or profile.instance_bundle is None:
             raise ValueError("INSTANCE_PROFILE_UNAVAILABLE")
         if not profile.unchanged():
@@ -447,7 +465,7 @@ class JobEngine:
         return bundle, bound_preview(profile, bundle, request)
 
     def execute(self, request, root, cancel):
-        profile = self.profiles.get(request["profile"])
+        profile = self.all_profiles().get(request["profile"])
         if profile is None or profile.digest != request["profile_sha256"] or not profile.unchanged():
             return {"native_status": "NOT_RUN", "error_code": "PROFILE_CHANGED"}
         try:
@@ -460,7 +478,7 @@ class JobEngine:
         output = root / "runs"
         env = {key: value for key, value in tool_environment().items() if key in {"PATH", "LANG", "LC_ALL"}}
         env["HOME"] = str(root)
-        with execution_budget(budget):
+        with execution_budget(budget), native_memory_limit(2 * 1024**3 if profile.imported else None):
             budget.check()
             if operation == "optimize_instance":
                 bundle, impact = self.instance_preview(profile.name, request["instance_request"])
@@ -478,6 +496,8 @@ class JobEngine:
                         provider.restrict(request["provider_budget"])
                     if profile.replay_control:
                         provider = routes.with_replay_control(provider, _control_provider(config, profile.target, profile.replay_control))
+                elif profile.imported:
+                    provider = DeterministicRegionProvider()
                 else:
                     provider = FileProvider.from_config(config, profile.target)
                 if not profile.unchanged():
@@ -485,7 +505,8 @@ class JobEngine:
                 _stage(root, "optimization")
                 report = optimize(config, profile.target, provider, policy, limits, self.store, output,
                                   strategy=STRATEGIES[profile.strategy](), cancel=cancel,
-                                  allow_remote_source=request["allow_remote_source"], model_routes=routes)
+                                  allow_remote_source=request["allow_remote_source"], model_routes=routes,
+                                  closed_import=profile.imported)
                 if request.get("export_selected"):
                     _stage(root, "export_reimport")
                     report["export"] = _selected_export(config, report, env)
@@ -508,7 +529,7 @@ class JobEngine:
 
     def provider_catalog(self):
         rows = []
-        for profile in self.profiles.values():
+        for profile in self.all_profiles().values():
             if profile.instance_bundle:
                 rows.append({"profile": profile.name, "profile_sha256": profile.digest, "schema_version": 2,
                              "mode": "LOCAL", "roles": {"generate": {"provider": "bound_native_operations",
@@ -517,7 +538,9 @@ class JobEngine:
                 continue
             if "optimize" not in profile.operations:
                 continue
-            description = profile.routing or {"schema_version": 1, "mode": "LOCAL", "roles": {"generate": capabilities(FileProvider(()))}}
+            default_provider = DeterministicRegionProvider() if profile.imported else FileProvider(())
+            description = profile.routing or {"schema_version": 1, "mode": "LOCAL",
+                                              "roles": {"generate": capabilities(default_provider)}}
             rows.append({"profile": profile.name, "profile_sha256": profile.digest, **description})
         return rows
 
@@ -525,7 +548,7 @@ class JobEngine:
         if (not isinstance(data, dict) or set(data) - {"profile", "provider"} or not isinstance(data.get("profile"), str)
                 or ("provider" in data and not isinstance(data["provider"], str))):
             raise ValueError("INVALID_PROVIDER_PROBE")
-        profile = self.profiles.get(data["profile"])
+        profile = self.all_profiles().get(data["profile"])
         if profile is None or "optimize" not in profile.operations or not profile.unchanged():
             raise ValueError("PROVIDER_PROBE_UNAVAILABLE")
         if profile.routes_path is None:

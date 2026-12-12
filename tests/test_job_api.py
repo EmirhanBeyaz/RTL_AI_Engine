@@ -416,3 +416,33 @@ def test_instance_bundle_rejects_changed_parameter_and_defines(tmp_path):
         read_bundle(path, replace(config, parameters={"WIDTH": 9}))
     with pytest.raises(ValueError, match="INVALID_INSTANCE_BUNDLE"):
         read_bundle(path, replace(config, reference=replace(config.reference, defines={"CHANGED": None})))
+
+
+def test_project_import_requires_bearer_and_same_origin_and_has_its_own_body_limit(tmp_path):
+    import base64
+
+    from rtl_engine.imported_projects import IMPORT_BODY_LIMIT, ProjectRegistry
+    from rtl_engine.job_service import imported_profile
+
+    engine = JobEngine({}, None)
+    engine.projects = ProjectRegistry(tmp_path / "projects", imported_profile)
+    server = SimpleNamespace(server_port=8765, token=TOKEN, engine=engine, queue=None)
+    path = "/v1/projects"
+    rtl = b"// " + b" " * 10000 + b"\nmodule import_top(input a, output y); assign y=a; endmodule\n"
+    data = {"name": "Import API test", "top": "import_top",
+            "files": [{"path": "top.v", "data": base64.b64encode(rtl).decode("ascii")}]}
+    assert http(server, "POST", path, data, token=None)[0] == 401
+    assert http(server, "POST", path, data, origin="https://example.invalid")[0] == 403
+    assert http(server, "POST", "/v1/jobs", data)[0] == 413
+    assert http(server, "POST", path, {"junk": "x" * IMPORT_BODY_LIMIT})[0] == 413
+    assert http(server, "GET", path)[1] == {"projects": []}
+    status, body = http(server, "POST", path, data)
+    assert status == 201
+    assert http(server, "GET", path)[1]["projects"] == [body["project"]]
+    assert http(server, "GET", "/v1/algorithms", token=None)[0] == 401
+    status, algorithms = http(server, "GET", "/v1/algorithms")
+    assert status == 200 and len(algorithms["families"]) == 5
+    assert algorithms["research_method"] == "UNSELECTED"
+    assert http(server, "GET", "/v1/research-evidence", token=None)[0] == 401
+    status, receipt = http(server, "GET", "/v1/research-evidence")
+    assert status == 200 and receipt["origin"] == "historical_published_receipt"

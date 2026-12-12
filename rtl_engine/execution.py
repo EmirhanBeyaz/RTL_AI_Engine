@@ -72,6 +72,16 @@ class ExecutionBudget:
 
 
 _budget = ContextVar("eda_execution_budget", default=None)
+_memory_limit = ContextVar("eda_tool_memory_limit", default=None)
+
+
+@contextmanager
+def native_memory_limit(limit):
+    token = _memory_limit.set(limit)
+    try:
+        yield
+    finally:
+        _memory_limit.reset(token)
 
 
 @contextmanager
@@ -125,6 +135,9 @@ def run_command(command, cwd, log, timeout=120, *, env=None, measure_resources=F
     if measure_resources:
         launched = ["/usr/bin/time", "-f", "user_seconds %U\nsystem_seconds %S\nmax_rss_kib %M", "-o", str(resource_log), *command]
         result["resource_monitor"] = "/usr/bin/time; child process accounting"
+    if (limit := _memory_limit.get()) is not None:
+        launched = ["/usr/bin/prlimit", f"--as={limit}", "--core=0", "--", *launched]
+        result["process_address_space_limit_bytes"] = limit
     with log.open("w") as output:
         try:
             if budget is not None:

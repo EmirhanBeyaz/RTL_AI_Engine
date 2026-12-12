@@ -15,13 +15,17 @@ FORBIDDEN = re.compile(
 UNKNOWN = re.compile(r"'\s*(?:[xz?]\b|s?[bodh]\s*[0-9a-f_xz?]*[xz?])", re.I)
 
 
-def module_text(rtl, target, *, untrusted):
+def module_text(rtl, target, *, untrusted, allow_declared_directives=False):
     if not isinstance(rtl, str) or not rtl or len(rtl.encode("utf-8")) > MAX_RTL_BYTES:
         raise ValueError("RTL must be nonempty UTF-8 and at most 1 MiB")
     if untrusted and any(COMMENT_DIRECTIVE.search(line) for comment in COMMENTS.finditer(rtl)
                          for line in comment[0][2:].splitlines()):
         raise ValueError("Tool-directed comments are outside candidate scope")
-    body = COMMENTS.sub(" ", rtl).strip()
+    body = COMMENTS.sub(" ", rtl)
+    if allow_declared_directives:
+        # Imports validated the literal, snapshot-bound includes before registration.
+        body = re.sub(r"(?m)^[ \t]*`(?:include|timescale|default_nettype)[ \t]+[^\n]*$", "", body)
+    body = body.strip()
     if (not re.match(r"module\s+" + re.escape(target) + r"\b", body)
             or len(re.findall(r"\bmodule\b", body)) != 1
             or len(re.findall(r"\bendmodule\b", body)) != 1

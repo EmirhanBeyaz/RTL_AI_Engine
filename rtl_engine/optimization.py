@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from .candidate_providers import (
     REGION_FORMATS, Abstention, CandidateRequest, CandidateReview, CandidateSeed, Counterexample,
-    Feedback, Location, Proposal, ProviderError,
+    DeterministicRegionProvider, Feedback, Location, Proposal, ProviderError,
 )
 from .candidate_scope import module_text
 from .configuration import relative_path
@@ -297,7 +297,7 @@ def _write_report(path, report):
     temporary.replace(path)
 
 
-def _validate_proposal(proposal, target, top):
+def _validate_proposal(proposal, target, top, *, closed_import=False):
     if not isinstance(proposal, Proposal) or proposal.target_file != target:
         raise ValueError("Candidate must replace only the approved logical target file")
     if not isinstance(proposal.label, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,79}", proposal.label):
@@ -305,7 +305,9 @@ def _validate_proposal(proposal, target, top):
     for value in (proposal.input_tokens, proposal.output_tokens):
         if value is not None and (type(value) is not int or value < 0):
             raise ValueError("Invalid token usage")
-    module_text(proposal.rtl, top, untrusted=True)
+    if closed_import and not proposal.region_edit:
+        raise ValueError("An imported project requires an exact edit bound to the region catalog")
+    module_text(proposal.rtl, top, untrusted=not closed_import, allow_declared_directives=closed_import)
 
 
 def _provider_code(error):
@@ -344,8 +346,10 @@ def _review_candidate(reviewer, request, rtl, event, budget, review_seconds):
 
 def optimize(config, target_file, provider, policy: RankingPolicy | ObjectivePlan, limits, store, output_root,
              *, strategy: SearchStrategy | None = None, cancel=None, allow_remote_source=False,
-             model_routes: ModelRoutes | None = None):
+             model_routes: ModelRoutes | None = None, closed_import=False):
     """Evaluate independent proposals against one frozen reference and tool recipe."""
+    if closed_import and (type(provider) is not DeterministicRegionProvider or model_routes is not None):
+        raise ValueError("Closed imports require the native region transformation provider")
     config = deepcopy(config)
     target = relative_path(target_file, "optimization target")
     if config.measurement is None or target not in config.reference.files:
@@ -431,7 +435,7 @@ def optimize(config, target_file, provider, policy: RankingPolicy | ObjectivePla
             snapshots["reference"] = reference
             reference_path = directory / reference.prefix / target
             rtl = reference_path.read_bytes().decode("utf-8")
-            module_text(rtl, config.top, untrusted=False)
+            module_text(rtl, config.top, untrusted=False, allow_declared_directives=closed_import)
             seen[reference.file_hashes[target]] = "reference"
             report["reference"] = reference.as_dict()
             report["tools"] = runner.inspect_tools()
@@ -666,7 +670,7 @@ def optimize(config, target_file, provider, policy: RankingPolicy | ObjectivePla
                                 attempt["transformation_family"] = proposal.transformation_family
                                 if call is not None and getattr(active_provider, "proposal_format", None) == TYPED_REGIONS:
                                     call["selected_operation"] = proposal.transformation_family
-                        _validate_proposal(proposal, target, config.top)
+                        _validate_proposal(proposal, target, config.top, closed_import=closed_import)
                         attempt["scope_validation"] = "PASS"
                         data = proposal.rtl.encode("utf-8")
                         digest = hashlib.sha256(data).hexdigest()

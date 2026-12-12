@@ -1,5 +1,6 @@
 """Authenticated loopback HTTP API for the EDA queue."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hashlib
 import json
 import os
 import re
@@ -13,7 +14,10 @@ from .instance_optimization import SCHEMA as INSTANCE_SCHEMA, preview as instanc
 from .experiment_store import ExperimentStore
 from .eda_runner import PROJECT
 from .job_queue import JobConflict, JobQueue, QueueFull
-from .job_service import JobEngine, load_job_profiles, read_artifact
+from .execution import DiskReserveError
+from .imported_projects import IMPORT_BODY_LIMIT, ProjectImportError, ProjectRegistry
+from .job_service import JobEngine, imported_profile, load_job_profiles, read_artifact
+from .region_transformations import FAMILY_GUIDANCE
 from .local_model import hardware
 from .timing_paths import validate_report
 from .physical_route import validate_physical_report
@@ -66,12 +70,12 @@ class JobHandler(BaseHTTPRequestHandler):
         if len(auth) != 1 or not secrets.compare_digest(auth[0].encode("latin-1"), expected):
             raise RequestError(401, "AUTHENTICATION_REQUIRED")
 
-    def body(self):
+    def body(self, limit=MAX_BODY):
         size = self.headers.get_all("Content-Length", [])
         if (len(size) != 1 or not re.fullmatch(r"[0-9]{1,7}", size[0])
                 or self.headers.get("Transfer-Encoding") or self.headers.get_content_type() != "application/json"):
             raise RequestError(400, "INVALID_JSON_BODY")
-        if not 0 < int(size[0]) <= MAX_BODY:
+        if not 0 < int(size[0]) <= limit:
             raise RequestError(413, "BODY_LIMIT")
         try:
             return json.loads(self.rfile.read(int(size[0])))
@@ -167,6 +171,32 @@ class JobHandler(BaseHTTPRequestHandler):
                     raise RequestError(400, str(error)) from error
                 return self.send_json(200, impact)
             raise RequestError(404, "ROUTE_NOT_FOUND")
+        if url.path == "/v1/projects":
+            engine = self.server.engine
+            if engine.projects is None:
+                raise RequestError(404, "PROJECT_IMPORT_UNAVAILABLE")
+            if self.command == "GET":
+                return self.send_json(200, {"projects": engine.projects.all()})
+            return self.send_json(201, {"project": engine.projects.create(self.body(IMPORT_BODY_LIMIT), engine.profiles)})
+        if url.path == "/v1/algorithms" and self.command == "GET":
+            return self.send_json(200, {"schema_version": 1, "research_method": "UNSELECTED",
+                "scope": "Slang elaborated combinational expressions",
+                "qualification": ["type and width checks", "RTL equivalence", "RTL-to-mapped proof", "artifact binding", "objective constraints"],
+                "families": [{"id": name, "applicability": guidance, "status": "AVAILABLE"}
+                             for name, guidance in FAMILY_GUIDANCE.items()],
+                "providers": self.server.engine.provider_catalog()})
+        if url.path == "/v1/research-evidence" and self.command == "GET":
+            path = PROJECT / "artifacts/published/academic-demo.json"
+            try:
+                with path.open("rb") as stream:
+                    raw = stream.read(128 * 1024 + 1)
+                if len(raw) > 128 * 1024:
+                    raise ValueError("Receipt too large")
+                record = json.loads(raw)
+            except (OSError, ValueError):
+                raise RequestError(404, "RESEARCH_EVIDENCE_UNAVAILABLE") from None
+            return self.send_json(200, {"origin": "historical_published_receipt",
+                                        "sha256": hashlib.sha256(raw).hexdigest(), "record": record})
         if url.path == "/v1/profiles" and self.command == "GET":
             return self.send_json(200, {"profiles": self.server.engine.catalog()})
         if url.path == "/v1/jobs":
@@ -230,6 +260,10 @@ class JobHandler(BaseHTTPRequestHandler):
             self.route()
         except RequestError as error:
             self.send_json(error.status, {"error": str(error)})
+        except ProjectImportError as error:
+            self.send_json(400, {"error": str(error), **({"detail": error.detail} if error.detail else {})})
+        except DiskReserveError:
+            self.send_json(409, {"error": "INSUFFICIENT_DISK"})
         except QueueFull as error:
             self.send_json(429, {"error": str(error)})
         except JobConflict as error:
@@ -268,6 +302,8 @@ def serve(profiles_path, state_root, db, port, *, workbench=False, timing_report
         stopped.set()
 
     with create_server(port, token, engine, None, workbench=workbench) as server:
+        state_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        engine.projects = ProjectRegistry(state_root.resolve() / "projects", imported_profile)
         if doctor_report is not None:
             with doctor_report.open("rb") as stream:
                 raw = stream.read(64 * 1024 + 1)
