@@ -155,7 +155,8 @@ def run(args):
     instances, requests = parametric_profiles(output, limits["C"]) if args.instances else ({}, {})
     profiles.update(instances)
     evidence = {"schema_version": 1, "plan_sha256": sha256(PLAN), "status": "RUNNING", "scenarios": {},
-                "instance_preparation_seconds": round(monotonic() - prep, 3)}
+                "instance_preparation_seconds": round(monotonic() - prep, 3),
+                "requested_models": args.models}
     model_unavailable = None
     if args.models != "off":
         try:
@@ -257,14 +258,20 @@ def run(args):
         else:
             record("D", {"status": "NOT_RUN", "reason": "Optional historical receipt unavailable"})
         if model_unavailable or args.models == "off":
-            record("E", {"status": "NOT_RUN", "reason": model_unavailable or "Deterministic release run"})
+            record("E", {"status": "NOT_RUN", "acceptance": "PARTIAL" if model_unavailable else "NOT_RUN",
+                         "reason": model_unavailable or "Deterministic release run"})
         else:
             for mode in ("sequential", "fallback"):
                 _, native = execute("E_" + mode, {"profile": "models_" + mode, "operation": "optimize"}, limits["E"])
                 calls = [call for event in native["orchestration"]["events"] for call in event.get("provider_calls", [])]
                 ran = [c for c in calls if c["transport_calls"]]
+                distinct = len({call["model_version"] for call in ran})
+                required = (distinct == 2 if mode == "sequential" else
+                            any(call["provider_id"] == "cpu" for call in ran)
+                            and any(call["provider_id"] == "det" for call in calls))
                 result = evidence["scenarios"]["E_" + mode]
-                record("E_" + mode, {**result, "calls": calls, "distinct_models_called": len({c["model_version"] for c in ran})})
+                record("E_" + mode, {**result, "calls": calls, "distinct_models_called": distinct,
+                                     "acceptance": "PASS" if required else "PARTIAL"})
         _, native = execute("F", {"profile": "negative", "operation": "optimize"}, limits["F"])
         bad = native["trials"][1]
         require(native["best"]["name"] == "reference" and native["status"] == "NO_IMPROVEMENT" and
@@ -280,12 +287,17 @@ def run(args):
             require(receipt["status"] == "PASS", "Independent reimport failed")
             reimports[bundle.name] = {"sha256": sha256(bundle), "snapshot_sha256": receipt["snapshot_sha256"]}
         record("G", {"status": "PASS", "seconds": round(monotonic() - began, 3), "independent_reimports": reimports})
-        evidence["status"] = "PASS"
+        evidence["status"] = ("PARTIAL" if any(case.get("acceptance") == "PARTIAL"
+                               for case in evidence["scenarios"].values()) else "PASS")
+    except (OSError, ValueError) as error:
+        evidence.update(status="ERROR", reason=str(error))
+        raise
     finally:
         with controller(options.state):
             stopped = stop(options)
         evidence["shutdown"] = stopped["status"]
         save_json(output / "demo-evidence.json", evidence)
+    return evidence["status"]
 
 
 def main():
@@ -294,8 +306,8 @@ def main():
     parser.add_argument("--instances", action="store_true")
     parser.add_argument("--dual-receipts", type=Path)
     parser.add_argument("--models", choices=("off", "cpu", "gpu"), default="off")
-    run(parser.parse_args())
+    return 0 if run(parser.parse_args()) == "PASS" else 2
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

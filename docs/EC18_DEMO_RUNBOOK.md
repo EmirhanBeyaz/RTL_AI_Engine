@@ -17,6 +17,6 @@ Her çağrıda yeni çıktı dizini kullan. Yerel smoke akışı işlerini kimli
 6. **F — Hatalı ALU.** Native EQY FAIL, özgün RTL replay PASS, mapped ölçüm devreye girmeden referans seçilir.
 7. **G — Bağımsız reimport.** ALU ZIP’ini ve C etkinse Instance-specific ZIP’ini ayrı dizinlerde aç, SHA, elaboration ve sentezi denetle.
 
-GPU veya model yoksa modeli `off` seçerek A/B/C/F/G canlı sürdürülebilir. Tarihsel D kaydı yoksa o vaka `NOT_RUN` kalır. Süre veya disk bütçesi engelinde sonuç durumunu olduğu gibi göster. EDA kullanılamıyorsa eski ALU ve decoder kanıtlarını içeren yerel `artifacts/published/` arşivini önceden hazırla. Eski ispat çıktıları güncel canlı koşuya ait olarak sunulmaz.
+GPU veya model yoksa modeli `off` seçerek A/B/C/F/G canlı sürdürülebilir. İstenen model senaryosu eksik kalırsa diğer vakalar çalışır ve komut `PARTIAL` ile kod 2 verir. Tarihsel D kaydı yoksa o vaka `NOT_RUN` kalır. Süre veya disk bütçesi engelinde sonuç durumunu olduğu gibi göster. EDA kullanılamıyorsa eski ALU ve decoder kanıtlarını içeren yerel `artifacts/published/` arşivini önceden hazırla. Eski ispat çıktıları güncel canlı koşuya ait olarak sunulmaz.
 
 [Kurulum ve hata tanısı](EC18_INSTALL_AND_USE.md) · [Backend API sözleşmesi](EC17_BACKEND_API_CONTRACT.md) · [EC-17 proof kapsamı](EC17_FINAL_BACKEND_ACCEPTANCE.md)
