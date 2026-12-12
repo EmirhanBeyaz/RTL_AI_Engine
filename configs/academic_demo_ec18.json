@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "release": "0.18.0-rc.1",
+  "platform": "Ubuntu 24.04 x86-64",
+  "scenario_limits_seconds": {
+    "A": 120,
+    "B": 180,
+    "C": 70,
+    "D": 10,
+    "E": 150,
+    "F": 70,
+    "G": 60
+  },
+  "modes": {
+    "A": "Live deterministic ALU and selected RTL export",
+    "B": "Live CV32E40P RV32IMFC decoder, 255 um2 cap",
+    "C": "Live parametric Shared, Instance-specific and Hybrid scope verification",
+    "D": "Historical bound dual-core catalogue with live HTTP preview",
+    "E": "Optional live managed CPU/GPU orchestration",
+    "F": "Live intentionally incorrect ALU and original RTL replay",
+    "G": "Independent archive extraction and native reimport"
+  },
+  "dual_core": {
+    "catalog_sha256": "17d6db52c629c96efefc3e950fd09a9d9535975733cfb72dd4f554ad4516c22f",
+    "request_sha256": "232f7e9c907e9153c15b19a91ea88b516ed15690f77e30de6d26c493d91957f4",
+    "source_proof": "Historical EC-11 settled low-phase reset",
+    "full_rtl_to_mapped": "NOT_RUN"
+  },
+  "fallback": {
+    "model_unavailable": "Use the local deterministic A/B/F profile",
+    "eda_unavailable": "Show labelled historical evidence; live experiment is unavailable",
+    "timeout": "Keep native TIMEOUT and reference; show historical evidence if needed",
+    "disk_reserve": "Stop launching new jobs; use historical evidence in read-only mode"
+  }
+}

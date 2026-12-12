@@ -6,6 +6,19 @@ Git deposu motor kodunu, RTL örneklerini, konfigürasyonları, testleri ve tekn
 
 Tarihsel raporlardaki `artifacts/` bağlantılarının bir bölümü yerel arşive aittir. Dondurulmuş çekirdek deneyleri ve bunlara bağlı tam regresyon testleri ilgili tarihsel kanıt paketlerini gerektirir. Bağımsız modül ve API koşuları yeni klonda araç kurulumu sonrasında yeniden üretilebilir. [Backend kullanım kılavuzu](docs/ACADEMIC_DEMO_BACKEND_API.md).
 
+## EC-18 yerel release
+
+Doğrulanan işletim ortamı Ubuntu 24.04 x86-64. Kurulu EDA araçlarını ve sabit upstream kaynaklarını kullanarak:
+
+```bash
+bash scripts/release.sh setup
+bash scripts/release.sh doctor
+bash scripts/release.sh start --workbench
+bash scripts/release.sh stop
+```
+
+[Kurulum ve kullanıcı kılavuzu](docs/EC18_INSTALL_AND_USE.md) · [27 Aralık demo akışı](docs/EC18_DEMO_RUNBOOK.md) · [Kabiliyet matrisi](docs/EC18_RELEASE_CAPABILITIES.md)
+
 Yerel grafik arayüz, mevcut `serve` komutunun `--workbench` seçeneğiyle açılır. Profil seçimi, iş kuyruğu, formel kanıt, alan ve zamanlama ölçümü, RTL farkı ve karşı örnek VCD'si tek çalışma alanından erişilebilir. [Arayüz kurulumu ve doğrulama kayıtları](docs/ACADEMIC_DEMO_FRONTEND.md).
 
 İki sabit çevrimdışı llama.cpp modeliyle ALU aday üretimini, karşı örnekle onarımı ve danışman incelemesini çalıştırmak için yerel model başlatıcısı kullanılabilir. [UI-02 kurulumu ve kanıtlar](docs/ACADEMIC_DEMO_UI_02.md).
