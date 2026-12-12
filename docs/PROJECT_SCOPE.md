@@ -70,6 +70,8 @@ Faz D backend API, asenkron iş kuyruğu, iptal, native sonuç ve RTL farkı/VCD
 
 12 Aralık EC-17. Akademik demo backend’i onaylı kombinasyonel modül ve instance işleri, gerçek alan/zamanlama optimizasyonu, bağımsız export/reimport ve yerel CPU/GPU orchestration kapsamıyla doğrulandı. Dual-core HTTP preview ve reset kapsamlı önceki kaynak ispatı kabul edildi. Tam RTL→mapped, fiziksel sign-off, aktivite tabanlı güç ve canlı uzak inference açık. Yeni bilimsel algoritma seçilmedi. [Nihai kabul](EC17_FINAL_BACKEND_ACCEPTANCE.md) · [Backend–frontend sözleşmesi](EC17_BACKEND_API_CONTRACT.md).
 
+12 Aralık EC-18. 0.18.0-rc.1 yerel akademik demo paketi Ubuntu 24.04 x86-64, izole venv ve mevcut doğrulanmış EDA/upstream paylaşımıyla kabul edildi. A–G senaryolarında canlı işler ile tarihsel dual-core kanıtı ayrıldı. CPU/GPU fallback ve modellerin yokluğu için çalışma durumları kaydedildi. Enterprise dağıtım, tam çekirdek, fiziksel sign-off ve yeni araştırma algoritması için önceki kapsam koşulları geçerli. [Kurulum ve release kabulü](EC18_RELEASE_AND_DEPLOYMENT.md).
+
 ## 1. Ürün amacı ve mimari sınır
 
 RTL AI Engine, gerçek dijital donanım ve işlemci IP projelerini analiz eden, optimizasyon bölgeleri belirleyen, aday tasarım üreten ve bunları formel doğrulama/ölçümden geçiren genel bir EDA araştırma platformudur. RISC-V, ilk gerçek test platformudur; çekirdek altyapının zorunlu ISA'sı değildir.
