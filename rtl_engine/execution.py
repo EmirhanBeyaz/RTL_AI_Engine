@@ -12,6 +12,45 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 
+DISK_WRITERS = {"yosys", "yosys-abc", "eqy", "sby", "yosys-smtbmc", "bitwuzla", "slang",
+                "sv2v", "verilator", "iverilog", "vvp", "openroad", "sta"}
+VERSION_OPTIONS = {"-V", "-version", "--version"}
+
+
+class DiskReserveError(RuntimeError):
+    pass
+
+
+class DiskReserve:
+    """Check the output volume before launch and during native tool execution."""
+
+    def __init__(self, path):
+        path = Path(path).resolve()
+        while not path.exists():
+            path = path.parent
+        self.path = path
+        try:
+            self.minimum = int(os.environ.get("RTL_ENGINE_MIN_FREE_BYTES", "1250000000"))
+        except ValueError as error:
+            raise ValueError("RTL_ENGINE_MIN_FREE_BYTES must be a non-negative integer") from error
+        if self.minimum < 0:
+            raise ValueError("RTL_ENGINE_MIN_FREE_BYTES must be a non-negative integer")
+        self.initial = self.lowest = self.latest = shutil.disk_usage(self.path).free
+
+    def check(self, expected_write_bytes=0):
+        if expected_write_bytes < 0:
+            raise ValueError("Expected disk writes must be non-negative")
+        self.latest = shutil.disk_usage(self.path).free
+        self.lowest = min(self.lowest, self.latest)
+        required = self.minimum + expected_write_bytes
+        if self.latest < required:
+            raise DiskReserveError(f"Disk budget requires {required} bytes; {self.latest} bytes available")
+
+    def describe(self):
+        return {"minimum_free_bytes": self.minimum, "initial_free_bytes": self.initial,
+                "lowest_sampled_free_bytes": self.lowest, "last_sampled_free_bytes": self.latest}
+
+
 class ExecutionStopped(RuntimeError):
     def __init__(self, status):
         super().__init__(status)
@@ -79,6 +118,8 @@ def run_command(command, cwd, log, timeout=120, *, env=None, measure_resources=F
     budget = _budget.get()
     stopped = None
     process = None
+    disk = (DiskReserve(cwd) if Path(command[0]).name in DISK_WRITERS
+            and not VERSION_OPTIONS.intersection(command[1:]) else None)
     launched = command
     resource_log = log.with_suffix(".resources.txt")
     if measure_resources:
@@ -88,15 +129,24 @@ def run_command(command, cwd, log, timeout=120, *, env=None, measure_resources=F
         try:
             if budget is not None:
                 budget.check()
+            if disk is not None:
+                disk.check()
             process = subprocess.Popen(launched, cwd=cwd, stdout=output,
                                        stderr=subprocess.STDOUT, shell=False, start_new_session=True, env=env)
             try:
-                if budget is None:
+                if budget is None and disk is None:
                     result["returncode"] = process.wait(timeout=timeout)
                 else:
                     deadline = start + timeout
+                    sample_at = start + 0.5
                     while True:
-                        remaining = min(budget.check(), deadline - time.monotonic())
+                        now = time.monotonic()
+                        remaining = deadline - now
+                        if budget is not None:
+                            remaining = min(budget.check(), remaining)
+                        if disk is not None and now >= sample_at:
+                            disk.check()
+                            sample_at = now + 0.5
                         if remaining <= 0:
                             raise subprocess.TimeoutExpired(command, timeout)
                         try:
@@ -104,7 +154,10 @@ def run_command(command, cwd, log, timeout=120, *, env=None, measure_resources=F
                             break
                         except subprocess.TimeoutExpired:
                             continue
-                    budget.check()
+                    if budget is not None:
+                        budget.check()
+                    if disk is not None:
+                        disk.check()
                 result["status"] = "PASS" if process.returncode == 0 else "ERROR"
             except subprocess.TimeoutExpired:
                 _terminate_group(process)
@@ -115,10 +168,16 @@ def run_command(command, cwd, log, timeout=120, *, env=None, measure_resources=F
         except ExecutionStopped as error:
             stopped = error
             result.update(status=error.status, returncode=process.returncode if process is not None else None)
+        except DiskReserveError as error:
+            output.write(str(error) + "\n")
+            result.update(status="ERROR", error_code="INSUFFICIENT_DISK",
+                          returncode=process.returncode if process is not None else None, error=str(error))
         except OSError as error:
             output.write(str(error) + "\n")
             result.update(status="ERROR", returncode=None, error=str(error))
     result["duration_seconds"] = round(time.monotonic() - start, 6)
+    if disk is not None:
+        result["disk"] = disk.describe()
     if measure_resources:
         resources = {}
         if resource_log.is_file():

@@ -13,6 +13,16 @@ if [ "$#" -gt 0 ]; then
   if [ "$1" = "--include-state-boundary" ]; then include_state_boundary=1; fi
 fi
 validation_dir="artifacts/validation/$(date -u +%Y%m%dT%H%M%SZ)_${BASHPID}"
+"$RTL_ENGINE_PYTHON" - <<'PY'
+import os
+from rtl_engine.execution import DiskReserve, DiskReserveError
+
+try:
+    expected = int(os.environ.get("RTL_ENGINE_REGRESSION_BUDGET_BYTES", "3000000000"))
+    DiskReserve("artifacts/validation").check(expected)
+except (ValueError, DiskReserveError) as error:
+    raise SystemExit(f"Disk admission failed: {error}") from None
+PY
 mkdir -p "$validation_dir"
 "$RTL_ENGINE_PYTHON" -m pytest -q --basetemp="$validation_dir/workspace" --junitxml="$validation_dir/pytest.xml" 2>&1 | tee "$validation_dir/pytest.log"
 "$RTL_ENGINE_PYTHON" - "$validation_dir/pytest.xml" <<'PY'
