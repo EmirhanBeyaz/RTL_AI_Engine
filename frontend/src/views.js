@@ -406,6 +406,10 @@ export function workspace(ctx) {
     button("Refresh", ctx.actions.refresh, { title: "Refresh engine data" }));
   const err = ctx.error && note(errorText(ctx.error), "error");
   if (current.capability === "planned") return [intro, panel("Capability status", badge("PLANNED"), note(current.description))];
+  if (ctx.desktop && !ctx.connected) {
+    return [intro, err, panel("Desktop connection", note(ctx.error ?
+      "Restart the local engine from the application menu." : "Connecting to the local engine…"))];
+  }
   if (!ctx.connected) {
     return [intro, err, panel("Connect to engine", h("form", { class: "connect-form", onsubmit: event => {
       event.preventDefault();

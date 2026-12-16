@@ -9,6 +9,7 @@ import { isRemote, jobSettings } from "./integration.js";
 const els = Object.fromEntries(["topbar", "layout", "navigation", "workspace", "inspector", "statusbar", "announcement"]
   .map(name => [name, document.getElementById(name)]));
 const state = {
+  desktop: false,
   route: parseRoute(location.hash), profiles: [], jobs: [], selectedJob: null, profileName: null, operation: null,
   connected: false, consent: false, error: null, connectBusy: false, submitBusy: false, cancelBusy: false,
   result: null, resultError: null, resultLoading: false, resultKey: null, asset: null,
@@ -81,7 +82,7 @@ function render() {
       h("span", { class: `connection ${ctx.connected && !ctx.error ? "online" : ""}` },
         ctx.connected ? ctx.error ? "Attention required" : "Engine connected" : "Engine disconnected"),
       button(ctx.hideInspector ? "Show inspector" : "Hide inspector", actions.toggleInspector),
-      ctx.connected && button("Disconnect", () => disconnect())));
+      ctx.connected && !ctx.desktop && button("Disconnect", () => disconnect())));
   els.navigation.replaceChildren(
     h("div", { class: "nav-caption" }, h("span", null, "EXPLORER"),
       button(state.compact ? "»" : "«", () => { state.compact = !state.compact; render(); },
@@ -474,4 +475,12 @@ function download() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+window.addEventListener("rtl-engine-desktop-attach", event => {
+  if (state.desktop || !/^127\.0\.0\.1:\d+$/.test(location.host) ||
+      typeof event.detail !== "string" || !/^[a-f0-9]{64}$/.test(event.detail)) return;
+  state.desktop = true;
+  void connect(event.detail);
+});
+
 render();
+document.documentElement.dataset.desktopReady = "true";

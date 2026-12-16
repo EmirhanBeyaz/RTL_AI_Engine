@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/../scripts/environment.sh"
+export PYTHONPATH="$RTL_ENGINE_ROOT"
+exec "$RTL_ENGINE_PYTHON" -m desktop.backend "$@"

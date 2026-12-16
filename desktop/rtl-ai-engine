@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+export PYTHONDONTWRITEBYTECODE=1
+if [[ -n ${SNAP:-} ]]; then
+    unset GTK_PATH GTK_EXE_PREFIX GTK_IM_MODULE_FILE GTK_MODULES GIO_MODULE_DIR
+    unset GDK_PIXBUF_MODULE_FILE GDK_PIXBUF_MODULEDIR LOCPATH
+    export XDG_DATA_DIRS="${XDG_DATA_DIRS_VSCODE_SNAP_ORIG:-/usr/local/share:/usr/share}"
+fi
+exec /usr/bin/python3 -s -m desktop.linux.host "$@"

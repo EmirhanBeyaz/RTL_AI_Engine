@@ -60,7 +60,7 @@ class JobHandler(BaseHTTPRequestHandler):
     def check_origin(self):
         host = f"127.0.0.1:{self.server.server_port}"
         if (self.headers.get_all("Host") != [host]
-                or self.headers.get("Origin") not in (None, f"http://{host}")):
+                or self.headers.get_all("Origin", []) not in ([], [f"http://{host}"])):
             raise RequestError(403, "LOOPBACK_ORIGIN_REQUIRED")
 
     def authenticate(self):
@@ -108,6 +108,9 @@ class JobHandler(BaseHTTPRequestHandler):
         self.send_payload(200, content, mime)
 
     def route(self):
+        if self.command == "GET" and self.path == "/v1/desktop-identity" and hasattr(self.server, "desktop_identity"):
+            self.check_origin()
+            return self.send_json(200, {"identity": self.server.desktop_identity})
         if self.command == "GET" and getattr(self.server, "workbench", False):
             if self.path == "/workbench/":
                 return self.asset("index.html", "text/html")
@@ -288,12 +291,12 @@ def create_server(port, token, engine, queue, *, workbench=False):
 
 
 def serve(profiles_path, state_root, db, port, *, workbench=False, timing_report=None, instance_report=None,
-          physical_report=None, queue_capacity=32, doctor_report=None):
-    if not 1 <= port <= 65535:
+          physical_report=None, queue_capacity=32, doctor_report=None, desktop=None):
+    if not (1 <= port <= 65535 or port == 0 and desktop is not None):
         raise ValueError("API port must be in [1, 65535]")
     if type(queue_capacity) is not int or not 1 <= queue_capacity <= 256:
         raise ValueError("Queue capacity must be in [1, 256]")
-    token = os.environ.get("RTL_ENGINE_API_TOKEN")
+    token = desktop.token if desktop is not None else os.environ.get("RTL_ENGINE_API_TOKEN")
     profiles = load_job_profiles(profiles_path)
     engine = JobEngine(profiles, ExperimentStore(db))
     stopped = Event()
@@ -348,9 +351,12 @@ def serve(profiles_path, state_root, db, port, *, workbench=False, timing_report
         try:
             server.queue = JobQueue(state_root, engine.execute, capacity=queue_capacity)
             server.timeout = 0.25
-            print(f"EDA API listening on http://127.0.0.1:{server.server_port}", flush=True)
-            if workbench:
-                print(f"Workbench at http://127.0.0.1:{server.server_port}/workbench/", flush=True)
+            if desktop is not None:
+                desktop.ready(server, stopped)
+            else:
+                print(f"EDA API listening on http://127.0.0.1:{server.server_port}", flush=True)
+                if workbench:
+                    print(f"Workbench at http://127.0.0.1:{server.server_port}/workbench/", flush=True)
             while not stopped.is_set():
                 server.handle_request()
         finally:

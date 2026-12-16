@@ -168,11 +168,19 @@ class JobQueue:
                            (status, utc_now(), json.dumps(outcome) if outcome is not None else None, error_code, job_id))
                 self.active_id = self.active_cancel = None
 
-    def close(self):
-        with self.changed:
+    def request_stop(self, *, cancel_pending=False, only_if_idle=False):
+        with self.changed, closing(self.connect()) as db, db:
+            if only_if_idle and db.execute("SELECT 1 FROM jobs WHERE status IN ('QUEUED','RUNNING','CANCELLING') LIMIT 1").fetchone():
+                return False
             self.stopping = True
+            if cancel_pending:
+                db.execute("UPDATE jobs SET status='CANCELLED', finished_utc=? WHERE status='QUEUED'", (utc_now(),))
             if self.active_cancel is not None:
                 self.active_cancel.set()
             self.changed.notify()
+            return True
+
+    def close(self):
+        self.request_stop()
         self.thread.join()
         self.lock.close()
