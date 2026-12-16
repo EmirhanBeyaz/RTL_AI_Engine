@@ -1,0 +1,6 @@
+{
+  "Distro": "Ubuntu-24.04",
+  "Root": "rtl-ai-engine",
+  "Profiles": null,
+  "State": ".local/state/rtl-ai-engine"
+}
