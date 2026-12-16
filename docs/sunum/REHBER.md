@@ -63,7 +63,7 @@ Yerel bir model yapılandırılmışsa, ölçülmüş referansa bakılarak hazı
 **Sürüm 0.18.0-rc.4 · Ubuntu 24.04, x86-64.** Hazır sunum bilgisayarında daha önce ayarlanmış güncel uygulama simgesiyle doğrudan açabilirsiniz. Aşağıdaki adımlar paketi yeni bir klasöre açmak içindir.
 
 1. GitHub ana sayfasından **Ubuntu 24.04 uygulamasını indirin** bağlantısını açın. İsterseniz dosyanın sağlamasını aynı indirme sayfasındaki `SHA256SUMS` ile kontrol edebilirsiniz.
-2. İndirilen `.tar.gz` dosyasını dosya yöneticisinde açın. **Buraya çıkart** seçeneğini kullanın. İçinde `desktop`, `docs` ve `scripts` klasörleri bulunan dizini yerinde saklayın.
+2. Dosya yöneticisinde `RTL-AI-Engine` adlı bir klasör oluşturun. İndirilen `.tar.gz` dosyasını açın ve **Çıkart** seçeneğiyle hedef olarak bu klasörü seçin. İçinde `desktop`, `docs` ve `scripts` klasörlerini göreceksiniz.
 3. Grafik pencere için Python 3, `python3-gi`, `gir1.2-gtk-3.0` ve `gir1.2-webkit2-4.1` gerekir. Deneyleri çalıştırmak için OSS CAD Suite, OpenSTA, Nangate45 kütüphanesi, sv2v ve kilitli CV32E40P kaynakları ayrı hazırlanır. Doğrulanmış ortamı hazırlamak için [bir defalık teknik kurulum](../EC18_INSTALL_AND_USE.md#kur-ve-başlat) kullanılabilir. Temel demo yerel model veya API anahtarı gerektirmez.
 4. Araçlar aynı bilgisayarda mevcut bir RTL AI Engine klasöründe kuruluysa, çıkarttığınız klasörü terminalde açıp aşağıdaki komutları çalıştırın. İlk komutta örnek yolu kurulu projenin tam yoluyla değiştirin. Sanal ortam kurulumu için Ubuntu'nun `python3-venv` paketi gerekir.
 

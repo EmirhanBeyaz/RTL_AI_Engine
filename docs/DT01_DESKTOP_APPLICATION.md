@@ -55,12 +55,18 @@ Windows x64 üzerinde PowerShell 7 ve .NET 8.0.4xx SDK ile `pwsh -File desktop/w
 
 ## Paket ve regresyon
 
+Sunum için güncel kaynak paketi `0.18.0-rc.4`. Paket, belirli bir Git commit’inden üretilir ve sürüm manifestinde o commit’i ayrıca kaydeder. [İndirme dosyaları](../downloads/README.md) · [Sunum rehberi](sunum/REHBER.md)
+
+```bash
+python3 -m desktop.build_linux pack /yeni/paket-dizini --commit <kaynak-commit>
+python3 -m desktop.build_linux verify /yeni/paket-dizini/rtl-ai-engine-0.18.0-rc.4-ubuntu24.04-x86_64.tar.gz
+```
+
 rc.3, doğrulanmış rc.2 kaynak arşivine masaüstü uygulaması ve sınırlı frontend/API değişiklikleri uygulanarak hazırlandı. Manifest her paket üyesinin SHA-256 değerini ve modunu kaydeder. rc.1, rc.2, önceki deneyler ve araştırma belgeleri korunur. Geniş regresyon yerine disk rezervi içinde 35 hedefli Python ve mevcut 22 JavaScript testi çalıştı. Tekli EDA ölçümü akademik kabul kapsamındaki kombinasyonel blokları kapsar. [Paket manifesti](../artifacts/dt01/20261215-desktop/ubuntu-release/DESKTOP_MANIFEST.json) · [Depolama kaydı](../artifacts/dt01/20261215-desktop/storage-maintenance.json)
 
 ```bash
 source scripts/environment.sh
 "$RTL_ENGINE_PYTHON" -m pytest -q tests/test_desktop.py tests/test_job_api.py tests/test_release.py
 node frontend/tests/workbench.test.js
-"$RTL_ENGINE_PYTHON" -m desktop.build_linux <doğrulanmış-rc2.tar.gz> <yeni-paket-dizini>
 /usr/bin/python3 -m desktop.linux.acceptance <yeni-kanıt-dizini> <izinli-demo-profilleri.json>
 ```

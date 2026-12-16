@@ -26,7 +26,7 @@ def git(*args):
     return subprocess.check_output(["git", "-C", str(PROJECT), *args])
 
 
-def inventory(pack):
+def inventory(pack, *, allow_published=False):
     members, files, used = {}, {}, 0
     for member in pack:
         path = PurePosixPath(member.name)
@@ -37,7 +37,8 @@ def inventory(pack):
         if (not member.isfile() or member.name in members or member.name in {".", ".."}
                 or path.parts[0] in {".tools", ".venv", ".git", ".cache"} or member.size > BUDGET - used):
             raise ValueError("Unexpected or oversized bundle member")
-        if path.parts[0] == "artifacts" and member.name not in PUBLISHED:
+        if (path.parts[0] == "artifacts" and member.name not in PUBLISHED
+                and not (allow_published and path.parts[:2] == ("artifacts", "published"))):
             raise ValueError("Local artifact data cannot enter the bundle")
         with pack.extractfile(member) as stream:
             files[member.name] = stream.read(BUDGET - used + 1)
