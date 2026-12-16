@@ -279,3 +279,29 @@ test("the three finalized routes advertise real integration and import errors re
   await assert.rejects(api.importProject({}), error =>
     error.code === "MISSING_SOURCE_DEPENDENCY" && error.detail === "types.svh");
 });
+
+import { starterSettings } from "../src/baseline.js";
+import { language, setLanguage, t } from "../src/i18n.js";
+
+test("starter settings require measured evidence and keep the profile cap", () => {
+  const profile = { optimization: { allow_objective_override: true, policy: { max_area_um2: 255 } } };
+  assert.equal(starterSettings(profile, { status: "NOT_MEASURED", metrics: {} }), null);
+  const reference = { status: "MEASURED", metrics: { standard_cell_area_um2: 249.774, delay_ns: 0.719303 },
+    timing_limits: { max_delay_ns: 5 } };
+  assert.deepEqual(starterSettings(profile, reference), {
+    area: { mode: "area", max_delay_ns: "5" },
+    performance: { mode: "performance", pathMetric: "delay_ns", max_area_um2: "255" },
+  });
+  assert.equal(starterSettings({ optimization: {} }, reference), null);
+});
+
+test("Turkish and English labels switch without changing native evidence", () => {
+  try {
+    setLanguage("tr");
+    assert.equal(language(), "tr");
+    assert.equal(t("Reference measurement"), "Referans ölçümü");
+    assert.equal(t("cv32e40p_compressed_decoder"), "cv32e40p_compressed_decoder");
+    assert.equal(t("PASS"), "PASS");
+  } finally { setLanguage("en"); }
+  assert.equal(t("Reference measurement"), "Reference measurement");
+});

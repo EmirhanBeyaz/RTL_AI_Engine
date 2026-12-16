@@ -14,7 +14,7 @@ from .instance_optimization import SCHEMA as INSTANCE_SCHEMA, preview as instanc
 from .experiment_store import ExperimentStore
 from .eda_runner import PROJECT
 from .job_queue import JobConflict, JobQueue, QueueFull
-from .execution import DiskReserveError
+from .execution import DiskReserveError, save_json
 from .imported_projects import IMPORT_BODY_LIMIT, ProjectImportError, ProjectRegistry
 from .job_service import JobEngine, imported_profile, load_job_profiles, read_artifact
 from .region_transformations import FAMILY_GUIDANCE
@@ -219,6 +219,26 @@ class JobHandler(BaseHTTPRequestHandler):
                 raise RequestError(400, str(error) if str(error) in {"INVALID_BASELINE_ADVICE_REQUEST", "PROFILE_CHANGED"}
                                    else "BASELINE_ADVICE_UNAVAILABLE") from None
             return self.send_json(200, value)
+        if url.path == "/v1/workbench-preferences" and self.server.workbench:
+            path = queue.root / "workbench-preferences.json"
+            if self.command == "GET":
+                try:
+                    with path.open("rb") as stream:
+                        value = json.loads(stream.read(128))
+                    language = value.get("language") if isinstance(value, dict) else None
+                except (OSError, ValueError):
+                    language = None
+                return self.send_json(200, {"language": language if language in ("tr", "en") else None})
+            body = self.body(128)
+            if not isinstance(body, dict) or set(body) != {"language"} or body["language"] not in ("tr", "en"):
+                raise RequestError(400, "INVALID_WORKBENCH_PREFERENCES")
+            staging = path.with_suffix(f".{secrets.token_hex(8)}.tmp")
+            try:
+                save_json(staging, body)
+                staging.replace(path)
+            finally:
+                staging.unlink(missing_ok=True)
+            return self.send_json(200, body)
         if url.path == "/v1/jobs":
             if self.command == "GET":
                 return self.send_json(200, {"jobs": queue.list(self.limit(url.query))})

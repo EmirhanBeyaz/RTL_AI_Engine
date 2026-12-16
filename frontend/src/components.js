@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { scalar, tone } from "./model.js";
 import { timeLabel, valueAt } from "./vcd.js";
 
@@ -49,7 +50,7 @@ export function pairs(entries) {
 }
 
 export function table(columns, rows) {
-  if (!rows.length) return note("No records in the selected run.");
+  if (!rows.length) return note(t("No records in the selected run."));
   return h("div", { class: "table-scroll", tabindex: "0", role: "region", "aria-label": columns.join(", ") }, h("table", null,
     h("thead", null, h("tr", null, columns.map(label => h("th", { scope: "col" }, label)))),
     h("tbody", null, rows.map(row => h("tr", null, row.map(value => h("td", null, value ?? "—")))))));
@@ -58,11 +59,11 @@ export function table(columns, rows) {
 export function code(text, diff = false) {
   const limit = 180000;
   const excerpt = text.slice(0, limit);
-  return h("div", null, diff ? h("pre", { class: "code", tabindex: "0", "aria-label": "Unified RTL diff" },
+  return h("div", null, diff ? h("pre", { class: "code", tabindex: "0", "aria-label": t("Unified RTL diff") },
     excerpt.split("\n").map(line => h("span", { class: line.startsWith("+") ? "line-added" :
       line.startsWith("-") ? "line-removed" : line.startsWith("@") ? "line-context" : "" }, line || " ")))
     : h("pre", { class: "code", tabindex: "0" }, excerpt),
-  text.length > limit && note("Preview limited. Download the complete engine artifact."));
+  text.length > limit && note(t("Preview limited. Download the complete engine artifact.")));
 }
 
 export function waveform(trace) {
@@ -75,13 +76,13 @@ export function waveform(trace) {
   const displayOrder = [...signalList].sort((a, b) => priority(b) - priority(a));
   const groupSize = 8;
   let offset = 0, cursor = trace.start, zoom = 1;
-  const canvas = h("canvas", { "aria-label": "Digital waveform plot", role: "img" });
+  const canvas = h("canvas", { "aria-label": t("Digital waveform plot"), role: "img" });
   const signalTable = h("div", { class: "wave-values" });
   const tick = h("output", { class: "readout" });
-  const rangeInput = h("input", { type: "range", "aria-label": "Trace cursor",
+  const rangeInput = h("input", { type: "range", "aria-label": t("Trace cursor"),
     min: trace.start, max: trace.end, step: 1, value: cursor,
     oninput: event => { cursor = Number(event.target.value); render(); } });
-  const windowInput = h("select", { "aria-label": "Signal group", onchange: event => {
+  const windowInput = h("select", { "aria-label": t("Signal group"), onchange: event => {
     offset = Number(event.target.value); render();
   } }, Array.from({ length: Math.ceil(displayOrder.length / groupSize) }, (_, i) =>
     h("option", { value: i * groupSize }, `Signals ${i * groupSize + 1}–${Math.min((i + 1) * groupSize, displayOrder.length)}`)));
@@ -147,7 +148,7 @@ export function waveform(trace) {
     ctx.strokeStyle = "#c6a9ff";
     ctx.beginPath(); ctx.moveTo(x(cursor), 21); ctx.lineTo(x(cursor), height); ctx.stroke();
     tick.textContent = timeLabel(trace, cursor);
-    signalTable.replaceChildren(table(["Signal", "Width", "Binary value at cursor"], visible.map(signal =>
+    signalTable.replaceChildren(table([t("Signal"), t("Width"), t("Binary value at cursor")], visible.map(signal =>
       [signal.name, signal.width, valueAt(signal, cursor)])));
   }
 
@@ -162,9 +163,9 @@ export function waveform(trace) {
   });
   const element = h("div", { class: "waveform" },
     h("div", { class: "artifact-toolbar" }, windowInput,
-      button("Zoom out", () => { zoom = Math.max(1, zoom / 2); render(); }),
-      button("Zoom in", () => { zoom = Math.min(128, zoom * 2); render(); }), tick),
-    !trace.timescale && note("The trace declares no timescale. The axis uses raw VCD ticks."),
+      button(t("Zoom out"), () => { zoom = Math.max(1, zoom / 2); render(); }),
+      button(t("Zoom in"), () => { zoom = Math.min(128, zoom * 2); render(); }), tick),
+    !trace.timescale && note(t("The trace declares no timescale. The axis uses raw VCD ticks.")),
     h("div", { class: "wave-plot" }, canvas), rangeInput, signalTable);
   queueMicrotask(render);
   return element;

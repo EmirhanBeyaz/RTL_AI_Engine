@@ -1,5 +1,6 @@
 """GTK workbench window. Engine credentials stay in the owned process and trusted document."""
 import argparse
+import json
 import os
 from pathlib import Path
 from threading import Thread
@@ -18,6 +19,23 @@ except (ImportError, ValueError):
     WebKit2 = None
 
 ICON = ROOT / "desktop/icon.png"
+TR = {
+    "Restart engine": "Motoru yeniden başlat",
+    "Starting the local engine and checking EDA tools…": "Yerel motor başlatılıyor ve EDA araçları denetleniyor…",
+    "Closing the local engine…": "Yerel motor kapatılıyor…",
+    "The workbench could not connect. Restart the local engine.": "Çalışma alanı bağlanamadı. Yerel motoru yeniden başlatın.",
+    "The workbench could not load. Restart the local engine.": "Çalışma alanı yüklenemedi. Yerel motoru yeniden başlatın.",
+    "The local engine stopped unexpectedly. Restart to recover the queue and saved projects.":
+        "Yerel motor beklenmedik biçimde durdu. Kuyruğu ve kayıtlı projeleri açmak için yeniden başlatın.",
+    "The workbench renderer stopped. Restart the local engine.": "Çalışma alanı durdu. Yerel motoru yeniden başlatın.",
+    "Save engine artifact": "Motor kanıtını kaydet", "Save": "Kaydet", "Cancel": "İptal",
+    "The artifact could not be saved.": "Kanıt dosyası kaydedilemedi.",
+    "The local engine could not start.": "Yerel motor başlatılamadı.",
+    "Optimization or verification work is still active.": "Optimizasyon veya doğrulama işi hâlâ çalışıyor.",
+    "Keep the application open for the job to continue, or cancel all queued and active jobs before closing.":
+        "İşi sürdürmek için uygulamayı açık bırakın veya kapatmadan önce kuyruktaki ve çalışan işleri iptal edin.",
+    "Keep running": "Çalışmaya devam et", "Cancel jobs": "İşleri iptal et",
+}
 
 
 class Workbench(Gtk.Application):
@@ -29,6 +47,18 @@ class Workbench(Gtk.Application):
         self.busy = False
         self.closing = False
         self.restart_on_close = False
+        self.language = self.saved_language()
+
+    def saved_language(self):
+        try:
+            with (self.state_root / "workbench-preferences.json").open("rb") as stream:
+                value = json.loads(stream.read(128))
+            return "tr" if isinstance(value, dict) and value.get("language") == "tr" else "en"
+        except (OSError, ValueError):
+            return "en"
+
+    def text(self, message):
+        return TR.get(message, message) if self.language == "tr" else message
 
     def do_activate(self):
         if self.window is not None:
@@ -41,7 +71,7 @@ class Workbench(Gtk.Application):
         self.window.connect("delete-event", lambda *_: self.on_close())
         bar = Gtk.HeaderBar(title="RTL AI Engine", show_close_button=True)
         self.window.set_titlebar(bar)
-        self.restart = Gtk.Button(label="Restart engine")
+        self.restart = Gtk.Button(label=self.text("Restart engine"))
         self.restart.connect("clicked", lambda *_: self.on_close(restart=True))
         bar.pack_end(self.restart)
         self.stack = Gtk.Stack()
@@ -65,7 +95,7 @@ class Workbench(Gtk.Application):
         self.start()
 
     def show_status(self, text, busy=False):
-        self.message.set_text(text)
+        self.message.set_text(self.text(text))
         self.spinner.set_visible(busy)
         if busy:
             self.spinner.start()
@@ -119,7 +149,7 @@ class Workbench(Gtk.Application):
 
     def start_failed(self, error):
         self.busy = False
-        self.show_status(f"The local engine could not start.\n{error}")
+        self.show_status(f"{self.text('The local engine could not start.')}\n{error}")
 
     def decide_policy(self, _view, decision, kind):
         origin = self.engine.origin
@@ -187,8 +217,8 @@ class Workbench(Gtk.Application):
         download.connect("failed", self.download_failed)
 
     def save_dialog(self, download, suggested_name):
-        chooser = Gtk.FileChooserNative.new("Save engine artifact", self.window, Gtk.FileChooserAction.SAVE,
-                                            "Save", "Cancel")
+        chooser = Gtk.FileChooserNative.new(self.text("Save engine artifact"), self.window, Gtk.FileChooserAction.SAVE,
+                                            self.text("Save"), self.text("Cancel"))
         chooser.set_do_overwrite_confirmation(True)
         chooser.set_current_name(Path(suggested_name or "artifact").name)
         if chooser.run() == Gtk.ResponseType.ACCEPT and (file := chooser.get_file()) and file.is_native():
@@ -203,11 +233,15 @@ class Workbench(Gtk.Application):
         if error.matches(WebKit2.download_error_quark(), WebKit2.DownloadError.CANCELLED_BY_USER):
             return
         dialog = Gtk.MessageDialog(transient_for=self.window, modal=True, message_type=Gtk.MessageType.ERROR,
-                                   buttons=Gtk.ButtonsType.CLOSE, text="The artifact could not be saved.")
+                                   buttons=Gtk.ButtonsType.CLOSE, text=self.text("The artifact could not be saved."))
         dialog.run()
         dialog.destroy()
 
     def check_process(self):
+        current_language = self.saved_language()
+        if current_language != self.language:
+            self.language = current_language
+            self.restart.set_label(self.text("Restart engine"))
         if self.engine and self.engine.port and not self.engine.alive and not self.busy and not self.closing:
             self.engine.port = None
             self.remove_web()
@@ -242,9 +276,9 @@ class Workbench(Gtk.Application):
             self.end_session()
             return
         dialog = Gtk.MessageDialog(transient_for=self.window, modal=True, message_type=Gtk.MessageType.QUESTION,
-                                   text="Optimization or verification work is still active.")
-        dialog.format_secondary_text("Keep the application open for the job to continue, or cancel all queued and active jobs before closing.")
-        dialog.add_buttons("Keep running", Gtk.ResponseType.CANCEL, "Cancel jobs", Gtk.ResponseType.ACCEPT)
+                                   text=self.text("Optimization or verification work is still active."))
+        dialog.format_secondary_text(self.text("Keep the application open for the job to continue, or cancel all queued and active jobs before closing."))
+        dialog.add_buttons(self.text("Keep running"), Gtk.ResponseType.CANCEL, self.text("Cancel jobs"), Gtk.ResponseType.ACCEPT)
         dialog.set_default_response(Gtk.ResponseType.CANCEL)
         if dialog.run() == Gtk.ResponseType.ACCEPT:
             self.busy = True

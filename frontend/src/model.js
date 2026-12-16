@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 export const live = job => Boolean(job && ["QUEUED", "RUNNING", "CANCELLING"].includes(job.status));
 export const scalar = value => typeof value === "string" || typeof value === "number" ? String(value) : "—";
 export const number = (value, digits = 3) => typeof value === "number" && Number.isFinite(value)
@@ -77,30 +78,30 @@ export const strategyDetails = {
 export const roleText = { generate: "Generator", repair: "Repairer", review: "Reviewer" };
 
 export function candidateOrigin(result, trialName) {
-  if (trialName === "reference") return "Reference";
+  if (trialName === "reference") return t("Reference");
   const attempt = result?.attempts?.find(item => item.name === trialName);
   const provider = attempt?.model_call?.provider ?? result?.provider;
   if (attempt?.candidate_origin === "deterministic") {
-    return attempt.model_call?.decision === "ABSTAIN" ? "Deterministic transformation attempt" :
-      "Deterministic transformation candidate";
+    return attempt.model_call?.decision === "ABSTAIN" ? t("Deterministic transformation attempt") :
+      t("Deterministic transformation candidate");
   }
   if (attempt?.candidate_origin === "guided_ai") {
-    return attempt.model_call?.decision === "ABSTAIN" ? "Transformation-guided AI attempt" :
-      "Transformation-guided AI candidate";
+    return attempt.model_call?.decision === "ABSTAIN" ? t("Transformation-guided AI attempt") :
+      t("Transformation-guided AI candidate");
   }
   if (attempt?.candidate_origin === "typed_ai") {
-    return attempt.model_call?.decision === "ABSTAIN" ? "Model operation selection attempt" :
-      "Model-selected operation candidate";
+    return attempt.model_call?.decision === "ABSTAIN" ? t("Model operation selection attempt") :
+      t("Model-selected operation candidate");
   }
-  if (attempt?.candidate_origin === "repaired") return "Repaired candidate";
+  if (attempt?.candidate_origin === "repaired") return t("Repaired candidate");
   if (attempt?.candidate_origin === "free_ai" && provider?.proposal_format?.startsWith("region_")) {
-    return attempt.model_call?.decision === "ABSTAIN" ? "Free-form AI attempt" : "Free-form AI candidate";
+    return attempt.model_call?.decision === "ABSTAIN" ? t("Free-form AI attempt") : t("Free-form AI candidate");
   }
   if (provider?.provider === "files") {
-    return attempt?.model_call && attempt.model_call.status !== "PROPOSED" ? "File provider" : "Existing RTL file";
+    return attempt?.model_call && attempt.model_call.status !== "PROPOSED" ? t("File provider") : t("Existing RTL file");
   }
   if (attempt?.model_call?.provider?.model) {
-    return attempt.model_call.status === "PROPOSED" ? "Model-generated RTL" : "Live model route";
+    return attempt.model_call.status === "PROPOSED" ? t("Model-generated RTL") : t("Live model route");
   }
   return null;
 }
@@ -126,41 +127,41 @@ export function matchingCall(events, role, provider) {
 }
 
 export const operationText = { inspect: "Inspect Design", evaluate: "Evaluate", optimize: "Start Optimization",
-  optimize_instance: "Optimize Instances" };
+  optimize_instance: "Optimize Instances", baseline: "Reference-only EDA" };
 
 export function errorText(error) {
   const code = error?.code || "UNEXPECTED_ERROR";
   return ({
-    ENGINE_UNREACHABLE: "Engine unavailable. Check the local service and reconnect.",
-    AUTHENTICATION_REQUIRED: "Access token rejected. Enter the engine token again.",
-    INVALID_PROJECT_PATH: "Use a relative source path without parent traversal.",
-    INVALID_PROJECT_TOP: "Enter a valid HDL identifier for the top module.",
-    MISSING_SOURCE_DEPENDENCY: "A declared include file is missing from the upload.",
-    PROJECT_INTEGRITY_ERROR: "This saved revision no longer matches its sealed source.",
-    IMPORT_SIZE_LIMIT: "The project exceeds the supported file count or size.",
-    BODY_LIMIT: "The upload exceeds the HTTP body limit.",
-    UNSAFE_PROJECT_ARCHIVE: "The ZIP is corrupted or contains an unsupported member.",
-    UNSUPPORTED_RTL_DIRECTIVE: "This RTL uses a directive outside the local import profile.",
-    UNSUPPORTED_RTL_SYSTEM_TASK: "This RTL uses a system function outside the local import profile.",
-    UNSUPPORTED_RTL_CONTENT: "This RTL uses text or syntax outside the local import profile.",
-    RESEARCH_EVIDENCE_UNAVAILABLE: "The published experiment receipt is unavailable.",
-    QUEUE_FULL: "The queue is full. Wait for an active job to finish.",
-    PROFILE_CHANGED: "The profile changed on disk. Restart the service with the intended profile.",
-    ARTIFACT_UNAVAILABLE: "This artifact is unavailable for the selected run.",
-    ARTIFACT_INTEGRITY_ERROR: "The engine rejected this artifact because its recorded integrity check failed.",
-    UNSUPPORTED_RESULT_SCHEMA: "This result schema is unsupported by the workbench.",
-    INVALID_API_RESPONSE: "The engine returned an invalid response.",
-    RESULT_JOB_MISMATCH: "The result could not be matched to the selected job.",
-    JOB_NOT_FOUND: "The selected job is unavailable in this engine database.",
-    WORKER_RESTARTED: "The worker restarted before the job finished.",
-    RETRY_UNAVAILABLE: "The original request has already been retried or is ineligible for retry.",
-    STALE_INSTANCE_PREVIEW: "The sealed impact preview is stale. Refresh the catalogue and preview the scope again.",
-    STALE_INSTANCE_SOURCE: "The source differs from the sealed catalogue. Ask the operator to reload the profile.",
-    CHOOSE_INSTANCE_TARGET: "Choose a target for every edit before requesting an impact preview.",
-    INSTANCE_IMPACT_OUTSIDE_SCOPE: "The selected edits extend beyond the chosen design scope.",
-    INSUFFICIENT_DISK: "The job did not start or stopped at the configured disk reserve.",
-    INVALID_OBJECTIVE_OR_BUDGET: "Check the selected objective, hard constraints and profile budget limits.",
-    INSTANCE_ANALYSIS_UNAVAILABLE: "The operator has not registered historical instance evidence.",
-    REMOTE_SOURCE_PERMISSION_REQUIRED: "This profile requires explicit permission to share RTL with its remote providers.",
+    ENGINE_UNREACHABLE: t("Engine unavailable. Check the local service and reconnect."),
+    AUTHENTICATION_REQUIRED: t("Access token rejected. Enter the engine token again."),
+    INVALID_PROJECT_PATH: t("Use a relative source path without parent traversal."),
+    INVALID_PROJECT_TOP: t("Enter a valid HDL identifier for the top module."),
+    MISSING_SOURCE_DEPENDENCY: t("A declared include file is missing from the upload."),
+    PROJECT_INTEGRITY_ERROR: t("This saved revision no longer matches its sealed source."),
+    IMPORT_SIZE_LIMIT: t("The project exceeds the supported file count or size."),
+    BODY_LIMIT: t("The upload exceeds the HTTP body limit."),
+    UNSAFE_PROJECT_ARCHIVE: t("The ZIP is corrupted or contains an unsupported member."),
+    UNSUPPORTED_RTL_DIRECTIVE: t("This RTL uses a directive outside the local import profile."),
+    UNSUPPORTED_RTL_SYSTEM_TASK: t("This RTL uses a system function outside the local import profile."),
+    UNSUPPORTED_RTL_CONTENT: t("This RTL uses text or syntax outside the local import profile."),
+    RESEARCH_EVIDENCE_UNAVAILABLE: t("The published experiment receipt is unavailable."),
+    QUEUE_FULL: t("The queue is full. Wait for an active job to finish."),
+    PROFILE_CHANGED: t("The profile changed on disk. Restart the service with the intended profile."),
+    ARTIFACT_UNAVAILABLE: t("This artifact is unavailable for the selected run."),
+    ARTIFACT_INTEGRITY_ERROR: t("The engine rejected this artifact because its recorded integrity check failed."),
+    UNSUPPORTED_RESULT_SCHEMA: t("This result schema is unsupported by the workbench."),
+    INVALID_API_RESPONSE: t("The engine returned an invalid response."),
+    RESULT_JOB_MISMATCH: t("The result could not be matched to the selected job."),
+    JOB_NOT_FOUND: t("The selected job is unavailable in this engine database."),
+    WORKER_RESTARTED: t("The worker restarted before the job finished."),
+    RETRY_UNAVAILABLE: t("The original request has already been retried or is ineligible for retry."),
+    STALE_INSTANCE_PREVIEW: t("The sealed impact preview is stale. Refresh the catalogue and preview the scope again."),
+    STALE_INSTANCE_SOURCE: t("The source differs from the sealed catalogue. Ask the operator to reload the profile."),
+    CHOOSE_INSTANCE_TARGET: t("Choose a target for every edit before requesting an impact preview."),
+    INSTANCE_IMPACT_OUTSIDE_SCOPE: t("The selected edits extend beyond the chosen design scope."),
+    INSUFFICIENT_DISK: t("The job did not start or stopped at the configured disk reserve."),
+    INVALID_OBJECTIVE_OR_BUDGET: t("Check the selected objective, hard constraints and profile budget limits."),
+    INSTANCE_ANALYSIS_UNAVAILABLE: t("The operator has not registered historical instance evidence."),
+    REMOTE_SOURCE_PERMISSION_REQUIRED: t("This profile requires explicit permission to share RTL with its remote providers."),
   })[code] ?? code;
 }

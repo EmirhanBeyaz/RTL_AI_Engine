@@ -1,10 +1,11 @@
 import { ApiError, createApi } from "./api.js";
 import { badge, button, h, link } from "./components.js";
-import { live, pickedTrial } from "./model.js";
+import { live, operationText, pickedTrial } from "./model.js";
 import { groups, href, parseRoute } from "./navigation.js";
 import { inspector, workspace } from "./views.js";
 import { importPayload } from "./projects.js";
 import { isRemote, jobSettings } from "./integration.js";
+import { format, language, setLanguage, t } from "./i18n.js";
 
 const els = Object.fromEntries(["topbar", "layout", "navigation", "workspace", "inspector", "statusbar", "announcement"]
   .map(name => [name, document.getElementById(name)]));
@@ -15,16 +16,24 @@ const state = {
   result: null, resultError: null, resultLoading: false, resultKey: null, asset: null,
   nativeArtifact: null, importDraft: {}, importState: null,
   draft: {}, remoteData: {}, instanceDraft: {}, instancePreview: null, retryBusy: false,
+  reference: {},
   compact: false, hideInspector: false,
   inspectorWidth: 294,
 };
 let session = 0;
 let pollTimer;
 let refreshing = false;
+let languageRevision = 0;
 const submissionKeys = new Map();
 const api = createApi(() => disconnect(new ApiError(401, "AUTHENTICATION_REQUIRED")));
 const actions = {
   connect, refresh: () => refresh(true), profile: selectProfile, operation: selectOperation,
+  measureBaseline, askBaseline, applyStarter: fields => {
+    Object.assign(state.draft, fields);
+    render();
+    document.getElementById("mode")?.focus();
+  },
+  language: changeLanguage,
   consent: value => { state.consent = value; render(); },
   submit, cancel, retry, asset: loadArtifact, download, native: nativeJson,
   setting: (field, value, redraw = false) => {
@@ -71,40 +80,49 @@ function render() {
   const navScroll = els.navigation.scrollTop;
   const expanded = els.navigation.querySelector("details")?.open ?? false;
   const ctx = context();
+  document.documentElement.lang = language();
+  document.title = `RTL AI Engine — ${t("Workbench")}`;
+  document.querySelector(".skip").textContent = t("Skip to workspace");
+  els.navigation.setAttribute("aria-label", t("Workspaces"));
+  els.inspector.setAttribute("aria-label", t("Run inspector"));
   els.layout.classList.toggle("compact", state.compact);
   els.layout.classList.toggle("hide-inspector", state.hideInspector);
   els.topbar.replaceChildren(
     link(h("span", { class: "brand" }, h("span", { class: "brand-mark", "aria-hidden": "true" }, "▥"),
       h("strong", null, "RTL AI Engine")), href("studio", ctx.route.job, ctx.route.trial)),
     h("span", { class: "context-divider" }),
-    h("span", { class: "header-context mono" }, ctx.job?.profile ?? ctx.profile?.display_name ?? ctx.profile?.name ?? "Local workbench"),
+    h("span", { class: "header-context mono" }, ctx.job?.profile ?? ctx.profile?.display_name ?? ctx.profile?.name ?? t("Local workbench")),
     h("div", { class: "top-actions" },
+      h("select", { id: "language", class: "language-switch", "aria-label": t("Language"),
+        onchange: event => void actions.language(event.currentTarget.value) },
+        h("option", { value: "en", selected: language() === "en" }, "English"),
+        h("option", { value: "tr", selected: language() === "tr" }, "Türkçe")),
       h("span", { class: `connection ${ctx.connected && !ctx.error ? "online" : ""}` },
-        ctx.connected ? ctx.error ? "Attention required" : "Engine connected" : "Engine disconnected"),
-      button(ctx.hideInspector ? "Show inspector" : "Hide inspector", actions.toggleInspector),
-      ctx.connected && !ctx.desktop && button("Disconnect", () => disconnect())));
+        ctx.connected ? ctx.error ? t("Attention required") : t("Engine connected") : t("Engine disconnected")),
+      button(ctx.hideInspector ? t("Show inspector") : t("Hide inspector"), actions.toggleInspector),
+      ctx.connected && !ctx.desktop && button(t("Disconnect"), () => disconnect())));
   els.navigation.replaceChildren(
-    h("div", { class: "nav-caption" }, h("span", null, "EXPLORER"),
+    h("div", { class: "nav-caption" }, h("span", null, t("EXPLORER")),
       button(state.compact ? "»" : "«", () => { state.compact = !state.compact; render(); },
-        { title: state.compact ? "Expand navigation" : "Collapse navigation" })),
+        { title: state.compact ? t("Expand navigation") : t("Collapse navigation") })),
     ...groups.map(([title, entries], index) => {
       const links = entries.map(([id, text, icon, mode]) => h("a", {
-        href: href(id, state.route.job, state.route.trial), title: text,
-        "aria-current": state.route.view === id ? "page" : null, "aria-label": text,
+        href: href(id, state.route.job, state.route.trial), title: t(text),
+        "aria-current": state.route.view === id ? "page" : null, "aria-label": t(text),
         class: `nav-link ${mode === "planned" ? "planned" : ""}`,
-      }, h("span", { class: "nav-icon", "aria-hidden": "true" }, icon), h("span", { class: "nav-text" }, text)));
+      }, h("span", { class: "nav-icon", "aria-hidden": "true" }, icon), h("span", { class: "nav-text" }, t(text))));
       return index === 2
-        ? h("details", { open: expanded, class: "nav-group" }, h("summary", { class: "group-label" }, title),
+        ? h("details", { open: expanded, class: "nav-group" }, h("summary", { class: "group-label", "data-short": t("More") }, t(title)),
           links)
-        : h("section", { class: "nav-group" }, h("h2", { class: "group-label" }, title), links);
+        : h("section", { class: "nav-group" }, h("h2", { class: "group-label" }, t(title)), links);
     }));
   els.workspace.replaceChildren(...workspace(ctx).flat(Infinity).filter(Boolean));
   els.inspector.replaceChildren(...inspector(ctx));
   const running = state.jobs.filter(live).length;
-  els.statusbar.replaceChildren(h("span", { class: "status-mode" }, "LOCAL WORKBENCH"),
-    h("span", null, ctx.job?.operation ?? "Module scope"),
+  els.statusbar.replaceChildren(h("span", { class: "status-mode" }, t("LOCAL WORKBENCH")),
+    h("span", null, ctx.job ? t(operationText[ctx.job.operation]) : t("Module scope")),
     h("span", { class: "spacer" }),
-    h("span", null, ctx.connected ? `${running} active in recent jobs` : "Awaiting engine"),
+    h("span", null, ctx.connected ? format("{0} active in recent jobs", running) : t("Awaiting engine")),
     ...(ctx.job ? [badge(ctx.job.status)] : []));
   els.workspace.scrollTop = scroll;
   els.navigation.scrollTop = navScroll;
@@ -150,7 +168,7 @@ function disconnect(error = null) {
   submissionKeys.clear();
   Object.assign(state, { connected: false, profiles: [], jobs: [], selectedJob: null, error,
     connectBusy: false, submitBusy: false, cancelBusy: false, consent: false, retryBusy: false,
-    draft: {}, remoteData: {}, instanceDraft: {}, instancePreview: null, importDraft: {}, importState: null });
+    draft: {}, remoteData: {}, reference: {}, instanceDraft: {}, instancePreview: null, importDraft: {}, importState: null });
   resetResult();
   render();
 }
@@ -164,6 +182,7 @@ function selectProfile(name) {
   state.draft = {};
   state.instancePreview = null;
   render();
+  void loadBaseline(profile);
 }
 
 function selectOperation(operation) {
@@ -181,11 +200,17 @@ async function connect(token) {
   api.authorize(token);
   render();
   try {
+    const selectedLanguage = languageRevision;
     const profiles = await api.profiles();
     if (attempt !== session) return;
     state.profiles = profiles;
     state.connected = true;
     selectProfile(profiles.find(item => item.name === state.profileName)?.name ?? profiles[0]?.name);
+    if (state.desktop) void api.preferences().then(value => {
+      if (attempt !== session || selectedLanguage !== languageRevision) return;
+      if (selectedLanguage) void api.preferences(language()).catch(() => {});
+      else if (value.language) { setLanguage(value.language); render(); }
+    }).catch(() => {});
     await refresh(true);
   } catch (error) {
     if (attempt === session) disconnect(error);
@@ -213,12 +238,17 @@ async function refresh(manual) {
     const jobs = await api.jobs();
     const selected = key ? await api.job(key) : null;
     if (current !== session) return;
+    const profile = context().profile;
+    const changedReference = profile && jobs.some(job => job.profile_sha256 === profile.profile_sha256 && !live(job) &&
+      ["baseline", "evaluate", "optimize", "optimize_instance"].includes(job.operation) &&
+      !state.jobs.some(previous => previous.id === job.id && previous.status === job.status));
     const redraw = manual || state.error || JSON.stringify(jobs) !== JSON.stringify(state.jobs) ||
       JSON.stringify(selected) !== JSON.stringify(state.selectedJob);
     state.jobs = jobs;
     if (state.route.job === key) state.selectedJob = selected;
     state.error = null;
     if (redraw) render();
+    if (profile && (changedReference || manual)) void loadBaseline(profile, true);
     if (state.route.job === key && selected) await readResult(selected, manual);
   } catch (error) {
     if (current === session) {
@@ -231,6 +261,88 @@ async function refresh(manual) {
       if (state.route.job !== key) void refresh(false);
       else schedule();
     }
+  }
+}
+
+async function changeLanguage(value) {
+  setLanguage(value);
+  languageRevision++;
+  render();
+  if (state.desktop && state.connected) {
+    try { await api.preferences(language()); } catch { /* The current window still uses the selected language. */ }
+  } else if (!state.desktop) {
+    try { localStorage.setItem("rtl-ai-engine-language", language()); } catch { /* Browser storage is optional. */ }
+  }
+}
+
+async function loadBaseline(profile, reload = false) {
+  if (!profile?.optimization || !state.connected) return;
+  const key = profile.profile_sha256;
+  const existing = state.reference[key];
+  if (existing?.loading) {
+    if (reload) existing.reload = true;
+    return;
+  }
+  if (!reload && existing?.value) return;
+  const current = session;
+  const pending = state.reference[key] = { ...existing, loading: true, error: null };
+  render();
+  try {
+    const value = await api.baseline(profile.name);
+    if (value.profile_sha256 !== key) throw new ApiError(0, "INVALID_API_RESPONSE");
+    if (pending.value?.result_sha256 !== value.result_sha256) pending.advice = undefined;
+    pending.value = value;
+  } catch (error) {
+    pending.error = error;
+    pending.value = null;
+  } finally {
+    pending.loading = false;
+    if (current === session) {
+      render();
+      if (pending.reload) { pending.reload = false; void loadBaseline(profile, true); }
+    }
+  }
+}
+
+async function measureBaseline() {
+  const profile = context().profile;
+  if (!profile?.optimization || state.submitBusy) return;
+  const current = session;
+  const body = { profile: profile.name, operation: "baseline" };
+  const key = JSON.stringify(body);
+  state.submitBusy = true;
+  render();
+  try {
+    const job = await api.submit(body, requestKey(key));
+    if (current !== session) return;
+    submissionKeys.delete(key);
+    state.jobs = [job, ...state.jobs.filter(item => item.id !== job.id)];
+    void loadBaseline(profile, true);
+    schedule();
+  } catch (error) {
+    if (current === session) state.error = error;
+  } finally {
+    if (current === session) { state.submitBusy = false; render(); }
+  }
+}
+
+async function askBaseline() {
+  const profile = context().profile;
+  const reference = state.reference[profile?.profile_sha256];
+  if (!reference?.value?.local_advice || reference.advice?.loading) return;
+  const current = session;
+  const pending = reference.advice = { loading: true };
+  render();
+  try {
+    pending.value = await api.baselineAdvice(profile.name);
+    if (pending.value.status === "PASS" && pending.value.source_sha256 !== reference.value.source_sha256) {
+      throw new ApiError(0, "INVALID_API_RESPONSE");
+    }
+  } catch (error) {
+    pending.error = error;
+  } finally {
+    pending.loading = false;
+    if (current === session) render();
   }
 }
 
@@ -293,7 +405,7 @@ async function submit(override, preview) {
     retainJob(job);
     state.consent = false;
     navigate("studio", job.id);
-    els.announcement.textContent = `${operation} job accepted.`;
+    els.announcement.textContent = format("{0} job accepted.", t(operationText[operation]) ?? operation);
   } catch (error) {
     if (current === session) {
       state.error = error;
@@ -312,7 +424,7 @@ async function submit(override, preview) {
 async function retry(id) {
   if (!state.connected || state.retryBusy) return;
   const remote = context().job?.remote_source_authorized === true;
-  if (remote && !window.confirm("Authorize sharing the target RTL with the original remote route for this retry?")) return;
+  if (remote && !window.confirm(t("Authorize sharing the target RTL with the original remote route for this retry?"))) return;
   const current = session;
   const key = "retry:" + id;
   state.retryBusy = true;
@@ -423,7 +535,7 @@ async function previewImpact(key, profile, request) {
 }
 
 async function cancel(id) {
-  if (state.cancelBusy || !window.confirm("Cancel this engine job?")) return;
+  if (state.cancelBusy || !window.confirm(t("Cancel this engine job?"))) return;
   const current = session;
   state.cancelBusy = true;
   render();
@@ -482,5 +594,6 @@ window.addEventListener("rtl-engine-desktop-attach", event => {
   void connect(event.detail);
 });
 
+try { setLanguage(localStorage.getItem("rtl-ai-engine-language")); } catch { /* Use English. */ }
 render();
 document.documentElement.dataset.desktopReady = "true";

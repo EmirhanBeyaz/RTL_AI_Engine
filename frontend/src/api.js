@@ -32,7 +32,7 @@ const profile = value => isObject(value) && name(value.name) &&
 export function decodeJob(value) {
   const outcome = value?.outcome;
   requireShape(isObject(value) && jobId(value.id) && name(value.profile) &&
-    operations.has(value.operation) && lifecycle.has(value.status) && sha(value.profile_sha256) &&
+    (operations.has(value.operation) || value.operation === "baseline") && lifecycle.has(value.status) && sha(value.profile_sha256) &&
     typeof value.created_utc === "string" && [value.started_utc, value.finished_utc, value.error_code]
       .every(item => item === null || typeof item === "string") &&
     (outcome === null || (isObject(outcome) && typeof outcome.native_status === "string" &&
@@ -64,14 +64,14 @@ export function createApi(onUnauthorized, fetcher = fetch) {
   let credential = "";
   let authorization = 0;
 
-  async function request(path, method = "GET", body, raw = false, extra = {}) {
+  async function request(path, method = "GET", body, raw = false, extra = {}, timeout = 12000) {
     const generation = authorization;
     const headers = { Authorization: `Bearer ${credential}`, ...extra };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     let response;
     try {
       response = await fetcher(`/v1/${path}`, { method, headers, cache: "no-store", redirect: "error",
-        signal: AbortSignal.timeout(12000), body: body === undefined ? undefined : JSON.stringify(body) });
+        signal: AbortSignal.timeout(timeout), body: body === undefined ? undefined : JSON.stringify(body) });
     } catch {
       throw new ApiError(0, "ENGINE_UNREACHABLE");
     }
@@ -97,6 +97,19 @@ export function createApi(onUnauthorized, fetcher = fetch) {
       const data = await request("profiles");
       requireShape(Array.isArray(data?.profiles) && data.profiles.every(profile));
       return data.profiles;
+    },
+    async baseline(profile) {
+      requireShape(name(profile));
+      const data = await request(`reference-baseline?profile=${encodeURIComponent(profile)}`);
+      requireShape(data?.profile_sha256 && ["MEASURED", "NOT_MEASURED"].includes(data.status) && isObject(data.metrics));
+      return data;
+    },
+    async baselineAdvice(profile) {
+      requireShape(name(profile));
+      return request("baseline-advice", "POST", { profile }, false, {}, 32000);
+    },
+    async preferences(language) {
+      return language === undefined ? request("workbench-preferences") : request("workbench-preferences", "POST", { language });
     },
     async jobs() {
       const data = await request("jobs?limit=40");

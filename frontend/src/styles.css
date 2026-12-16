@@ -57,6 +57,7 @@ input[type="range"] { width: 100%; }
 .header-context { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top-actions { margin-left: auto; display: flex; align-items: center; gap: 9px; flex-shrink: 0; }
 .top-actions button { font-size: 11px; min-height: 28px; padding: 3px 8px; }
+.top-actions .language-switch { width: auto; min-height: 28px; font-size: 11px; padding: 2px 4px; }
 .connection { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .connection::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #71849a; margin-right: 6px; }
 .connection.online::before { background: var(--green); }
@@ -185,7 +186,7 @@ td button { min-height: 28px; font-size: 11px; text-align: left; justify-content
   .navigation .nav-link { justify-content: center; }
   .navigation .nav-group { margin-top: 7px; }
   summary.group-label { font-size: 0; padding: 2px; }
-  summary.group-label::after { content: "More"; font-size: 9px; }
+  summary.group-label::after { content: attr(data-short); font-size: 9px; }
   .inspector { grid-column: 2; max-height: 30dvh; border-left: 0; border-top: 1px solid var(--line); }
   .inspector-width { display: none; }
   .page-title h1 { font-size: 21px; }
