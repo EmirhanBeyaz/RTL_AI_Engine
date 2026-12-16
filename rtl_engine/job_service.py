@@ -8,17 +8,18 @@ import re
 from threading import Event
 import time
 
-from .candidate_providers import DeterministicRegionProvider, FileProvider, ProviderError
+from .candidate_providers import DeterministicRegionProvider, FileProvider, Location, ProviderError
 from .configuration import load_config, relative_path, source_set
 from .design_inspection import inspect_design
-from .eda_runner import EDARunner, tool_environment
+from .eda_runner import EDARunner, PROJECT, tool_environment
 from .execution import DiskReserve, DiskReserveError, ExecutionBudget, ExecutionStopped, execution_budget, native_memory_limit, save_json, sha256
 from .experiment_manager import evaluate, fingerprint
 from .instance_job import _export, _stage, bound_preview, read_bundle, run_instance_job
 from .source_snapshot import SourceSnapshot
 from .model_routes import load_model_routes
-from .objectives import CONSTRAINTS, ObjectivePlan
-from .provider_policy import ProviderChain, capabilities
+from .objectives import CONSTRAINTS, METRICS, ObjectivePlan, metric_value
+from .local_model import ManagedLlama, pinned_file
+from .provider_policy import ProviderChain, ProviderLimits, UsageLedger, capabilities
 from .optimization import (
     ARRIVAL, AREA, ConstrainedMinimum, IndependentProposals, Limits, RefineFromEvidence, optimize,
 )
@@ -365,10 +366,11 @@ def imported_profile(record, manifest, inputs):
 
 
 class JobEngine:
-    def __init__(self, profiles, store):
+    def __init__(self, profiles, store, *, desktop_advice=False):
         self.profiles = profiles
         self.store = store
         self.projects = None
+        self.desktop_advice = desktop_advice
 
     def all_profiles(self):
         return self.profiles | self.projects.profiles() if self.projects else self.profiles
@@ -401,6 +403,11 @@ class JobEngine:
             raise ValueError("INVALID_JOB_REQUEST")
         profile = self.all_profiles().get(data["profile"])
         operation = data["operation"]
+        if operation == "baseline" and profile is not None and set(profile.operations) & {"optimize", "optimize_instance"}:
+            if set(data) != {"profile", "operation"} or not profile.unchanged():
+                raise ValueError("INVALID_BASELINE_REQUEST")
+            return {"profile": profile.name, "profile_sha256": profile.digest, "operation": operation,
+                    "allow_remote_source": False}
         if profile is None or operation not in profile.operations:
             raise ValueError("UNAVAILABLE_PROFILE_OPERATION")
         if operation == "optimize_instance":
@@ -464,6 +471,106 @@ class JobEngine:
         profile, bundle = self._instance_inputs(name)
         return bundle, bound_preview(profile, bundle, request)
 
+    def baseline(self, name, queue):
+        profile = self.all_profiles().get(name)
+        if profile is None or not set(profile.operations) & {"optimize", "optimize_instance"}:
+            raise ValueError("BASELINE_UNAVAILABLE")
+        if not profile.unchanged():
+            raise ValueError("PROFILE_CHANGED")
+        config = load_config(profile.manifest, allow_empty_candidates=True)
+        spec = config.measurement
+        if spec is None or not spec.unchanged():
+            raise ValueError("BASELINE_UNAVAILABLE")
+        tech = {"technology": spec.technology_sha256, "liberty": spec.technology["liberty_sha256"], "sdc": spec.sdc_sha256}
+        hashes = {member.relative_path: sha256(member.path) for member in config.reference.members}
+        expected = {"files": list(config.reference.files), "dependencies": list(config.reference.dependencies),
+                    "include_dirs": list(config.reference.include_dirs), "defines": config.reference.defines, "file_sha256": hashes}
+        adviser = ((profile.routing or {}).get("advisory_roles") or {}).get("analysis", {})
+        configured_local = adviser.get("location") == Location.LOCAL and all(
+            provider.get("location") == Location.LOCAL for provider in adviser.get("chain", {}).get("providers", ()))
+        fallback_local = self._desktop_analyst_lock() if not configured_local else None
+        record = {"profile_sha256": profile.digest, "status": "NOT_MEASURED", "top": profile.top,
+                  "parameters": profile.parameters, "stage": "mapped", "technology": spec.technology["name"],
+                  "pvt": spec.technology["pvt"], "clock": spec.clock, "timing_limits": spec.objective,
+                  "local_advice": bool(configured_local or fallback_local),
+                  "advice_model": adviser.get("model") if configured_local else fallback_local["model"]["alias"] if fallback_local else None,
+                  "source_file_count": len(hashes), "metrics": {}, "latest_measurement": None}
+        for row in queue.reference_jobs(profile.name, profile.digest):
+            if row["operation"] == "baseline" and record["latest_measurement"] is None:
+                record["latest_measurement"] = {key: row[key] for key in ("id", "status", "error_code")}
+            outcome = row["outcome"] or {}
+            if row["status"] != "COMPLETED" or not outcome.get("result") or record["status"] == "MEASURED":
+                continue
+            try:
+                result = json.loads(read_artifact(queue.root / "jobs" / row["id"], outcome["result"]))
+                reference = next(trial for trial in result["trials"] if trial["name"] == "reference")
+                context, measured = result["measurement_context"], reference["technology_measurement"]
+                snapshot = reference["source_manifest"]
+                if (result["top"] != config.top or result["config"]["parameters"] != config.parameters or
+                        result["config"]["frontend"] != config.frontend or
+                        any(snapshot.get(key) != value for key, value in expected.items()) or
+                        any(context[f"{key}_sha256"] != value for key, value in tech.items()) or
+                        context["mapping"] != spec.mapping or context["clock"] != spec.clock or
+                        measured["context_sha256"] != fingerprint(context) or
+                        not result.get("sources_unchanged") or not result.get("measurement_inputs_unchanged") or
+                        not all(measured[key]["status"] == "PASS" for key in ("postmap_verification", "artifact_binding")) or
+                        measured["status"] != "PASS"):
+                    continue
+                metrics = {key: n for key, n in measured["metrics"].items() if key in METRICS and key != "power_mw"
+                           and metric_value(key, n)}
+                if AREA not in metrics or ARRIVAL not in metrics:
+                    continue
+                record.update(status="MEASURED", metrics=metrics, job_id=row["id"], measured_utc=row["finished_utc"],
+                              mapped_cells=measured["metrics"].get("technology_cell_count"),
+                              ports=len(reference.get("analysis", {}).get("ports", {})),
+                              source_sha256=reference["source_sha256"], result_sha256=outcome["result"]["sha256"])
+            except (KeyError, OSError, StopIteration, TypeError, ValueError):
+                continue
+        return record
+
+    def _desktop_analyst_lock(self):
+        if not self.desktop_advice:
+            return None
+        try:
+            lock = json.loads((PROJECT / "configs/demo_local_model.lock.json").read_text())
+            for section, key in (("runtime", "server"), ("runtime", "archive"), ("model", "file")):
+                pinned_file(lock[section][key])
+            return lock
+        except (KeyError, OSError, TypeError, ValueError):
+            return None
+
+    def baseline_advice(self, data, queue):
+        if not isinstance(data, dict) or set(data) != {"profile"} or not isinstance(data["profile"], str):
+            raise ValueError("INVALID_BASELINE_ADVICE_REQUEST")
+        reference = self.baseline(data["profile"], queue)
+        if reference["status"] != "MEASURED" or not reference["local_advice"]:
+            raise ValueError("BASELINE_ADVICE_UNAVAILABLE")
+        profile = self.all_profiles()[data["profile"]]
+        analyst = None
+        if profile.routes_path:
+            _, routes = load_model_routes(profile.routes_path)
+            analyst = (routes.tasks or {}).get("analysis")
+        if (analyst is None or analyst.locations != {Location.LOCAL}) and (lock := self._desktop_analyst_lock()):
+            local = ManagedLlama(lock, device="cpu", context=4096, threads=4, quantization="Q4_K_M",
+                                 max_ram_bytes=3 * 2**30)
+            budget = ProviderLimits(calls=1, completion_tokens=192, call_seconds=25, max_cost_microusd=0)
+            analyst = ProviderChain((("desktop_analysis", local, None),), UsageLedger(budget), set(), task="analysis")
+        if analyst is None or analyst.locations != {Location.LOCAL} or not profile.unchanged():
+            raise ValueError("BASELINE_ADVICE_UNAVAILABLE")
+        try:
+            DiskReserve(queue.root).check()
+            analyst.restrict({"calls": 1})
+            advice = analyst.recommend_objective({
+                "stage": reference["stage"], "metrics": reference["metrics"],
+                "profile_policy": profile.policy.describe(), "timing_limits": reference["timing_limits"],
+            }, ExecutionBudget(time.monotonic() + 26, Event()))
+        except (ExecutionStopped, ProviderError) as error:
+            return {"status": getattr(error, "code", getattr(error, "status", "ERROR"))}
+        if not isinstance(advice, dict):
+            return {"status": "ABSTAIN"}
+        return {"status": "PASS", "objective": advice["objective"], "scope": "UNTRUSTED_ADVICE",
+                "model": analyst.identity.model, "source_sha256": reference["source_sha256"]}
+
     def execute(self, request, root, cancel):
         profile = self.all_profiles().get(request["profile"])
         if profile is None or profile.digest != request["profile_sha256"] or not profile.unchanged():
@@ -523,6 +630,8 @@ class JobEngine:
                                                    "sha256": profile.inputs[profile.inspection_receipt],
                                                    "receipt": json.loads(raw)}
                     save_json(Path(report["result_path"]), report)
+            elif operation == "baseline":
+                report = evaluate(replace(config, candidates=()), self.store, output, env=env)
             else:
                 report = evaluate(config, self.store, output, env=env)
         return _outcome(report, root.resolve())

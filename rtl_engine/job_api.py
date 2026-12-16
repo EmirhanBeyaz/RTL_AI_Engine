@@ -121,7 +121,7 @@ class JobHandler(BaseHTTPRequestHandler):
         self.authenticate()
         url = urlsplit(self.path)
         if (url.scheme or url.netloc or url.fragment or
-                (url.query and (self.command != "GET" or url.path not in {"/v1/jobs", "/v1/instance-catalog"}))):
+                (url.query and (self.command != "GET" or url.path not in {"/v1/jobs", "/v1/instance-catalog", "/v1/reference-baseline"}))):
             raise RequestError(400, "INVALID_REQUEST_TARGET")
         queue = self.server.queue
         if url.path == "/v1/health" and self.command == "GET":
@@ -202,6 +202,23 @@ class JobHandler(BaseHTTPRequestHandler):
                                         "sha256": hashlib.sha256(raw).hexdigest(), "record": record})
         if url.path == "/v1/profiles" and self.command == "GET":
             return self.send_json(200, {"profiles": self.server.engine.catalog()})
+        if url.path == "/v1/reference-baseline" and self.command == "GET":
+            query = parse_qs(url.query, max_num_fields=1)
+            if set(query) != {"profile"} or len(query["profile"]) != 1:
+                raise RequestError(400, "INVALID_BASELINE_PROFILE")
+            try:
+                value = self.server.engine.baseline(query["profile"][0], queue)
+            except (ValueError, OSError) as error:
+                raise RequestError(400, str(error) if str(error) in {"PROFILE_CHANGED", "BASELINE_UNAVAILABLE"}
+                                   else "BASELINE_UNAVAILABLE") from None
+            return self.send_json(200, value)
+        if url.path == "/v1/baseline-advice" and self.command == "POST":
+            try:
+                value = self.server.engine.baseline_advice(self.body(), queue)
+            except (ValueError, OSError) as error:
+                raise RequestError(400, str(error) if str(error) in {"INVALID_BASELINE_ADVICE_REQUEST", "PROFILE_CHANGED"}
+                                   else "BASELINE_ADVICE_UNAVAILABLE") from None
+            return self.send_json(200, value)
         if url.path == "/v1/jobs":
             if self.command == "GET":
                 return self.send_json(200, {"jobs": queue.list(self.limit(url.query))})
@@ -298,7 +315,7 @@ def serve(profiles_path, state_root, db, port, *, workbench=False, timing_report
         raise ValueError("Queue capacity must be in [1, 256]")
     token = desktop.token if desktop is not None else os.environ.get("RTL_ENGINE_API_TOKEN")
     profiles = load_job_profiles(profiles_path)
-    engine = JobEngine(profiles, ExperimentStore(db))
+    engine = JobEngine(profiles, ExperimentStore(db), desktop_advice=desktop is not None)
     stopped = Event()
 
     def stop(_number, _frame):

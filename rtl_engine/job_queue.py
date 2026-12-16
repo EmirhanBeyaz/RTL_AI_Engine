@@ -121,6 +121,15 @@ class JobQueue:
         with closing(self.connect()) as db:
             return [self._view(row) for row in db.execute("SELECT * FROM jobs ORDER BY seq DESC LIMIT ?", (limit,))]
 
+    def reference_jobs(self, profile, digest):
+        with closing(self.connect()) as db:
+            rows = db.execute("""SELECT * FROM jobs WHERE json_extract(body, '$.profile') = ?
+                AND json_extract(body, '$.profile_sha256') = ?
+                AND ((status = 'COMPLETED' AND json_extract(body, '$.operation') IN
+                    ('baseline','evaluate','optimize','optimize_instance')) OR
+                     (json_extract(body, '$.operation') = 'baseline')) ORDER BY seq DESC LIMIT 12""", (profile, digest))
+            return [self._view(row) for row in rows]
+
     def cancel(self, job_id):
         with self.changed, closing(self.connect()) as db, db:
             db.execute("UPDATE jobs SET status='CANCELLED', finished_utc=? WHERE id=? AND status='QUEUED'",

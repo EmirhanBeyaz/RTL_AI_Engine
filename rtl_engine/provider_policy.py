@@ -302,6 +302,25 @@ class ProviderChain:
     def review(self, request, rtl, budget):
         return self._route("review", (request, rtl), budget)
 
+    def recommend_objective(self, baseline, budget):
+        if self.task != "analysis" or self.locations != {Location.LOCAL}:
+            raise ValueError("A local analysis route is required for objective advice")
+        choices = ("area", "performance", "abstain")
+        schema = {"type": "object", "additionalProperties": False, "required": ["objective"],
+                  "properties": {"objective": {"enum": list(choices)}}}
+
+        def validate(result):
+            reply, input_tokens, output_tokens = result
+            if not isinstance(reply, dict) or set(reply) != {"objective"} or reply["objective"] not in choices:
+                raise ProviderError("INVALID_RESPONSE")
+            if reply["objective"] == "abstain":
+                return Abstention("UNSURE_SEMANTICS", input_tokens, output_tokens)
+            return reply
+
+        instruction = ('Choose a starting objective for the measured reference. Respect the profile preference. '
+                       'Return only {"objective":"area"}, {"objective":"performance"}, or {"objective":"abstain"}.')
+        return self._route("advisory", (instruction, json.dumps(baseline), schema), budget, validator=validate)
+
     def advisory(self, task, data, budget, *, allow_remote_source=False):
         if self.locations - {Location.LOCAL} and allow_remote_source is not True:
             raise ValueError("Remote advisory requires explicit source sharing authorization")
