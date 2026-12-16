@@ -1,0 +1,33 @@
+{
+  "status": "PASS",
+  "baseline": {
+    "standard_cell_area_um2": 249.774,
+    "delay_ns": 0.719303,
+    "worst_slack_ns": 9.030697,
+    "hold_worst_slack_ns": 0.041259,
+    "critical_path_delay_ns": 0.5193030000000001
+  },
+  "optimizations": {
+    "alu4": {
+      "status": "IMPROVED",
+      "eqy": "PASS",
+      "mapped": "PASS",
+      "binding": "PASS",
+      "area_um2": 80.066,
+      "arrival_ns": 0.634165
+    },
+    "cv32e40p_decoder_rv32imfc": {
+      "status": "IMPROVED",
+      "eqy": "PASS",
+      "mapped": "PASS",
+      "binding": "PASS",
+      "area_um2": 253.232,
+      "arrival_ns": 0.669309
+    }
+  },
+  "language": "tr",
+  "unauthenticated_http": 401,
+  "source_commit": "14042fdd0f5741b5f43d12836ec6d199d3d592b8",
+  "release": "0.18.0-rc.4",
+  "archive_sha256": "4cfe095c5fc6382cb2ecabd1d3a377fe2a6689b9bcee5b037e57889bb2649f3e"
+}
