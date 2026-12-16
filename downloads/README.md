@@ -1,0 +1,16 @@
+# Uygulama ve rehberi indirin
+
+| Dosya | Kullanım |
+|---|---|
+| [RTL AI Engine · Ubuntu 24.04 x86-64](rtl-ai-engine-0.18.0-rc.4-ubuntu24.04-x86_64.tar.gz?raw=true) | Masaüstü uygulaması, kaynak kod, örnekler ve deney kanıtları |
+| [Proje rehberi · PDF](RTL-AI-Engine-Proje-Rehberi.pdf?raw=true) | Uygulamanın amacı, demo adımları ve sonuçların açıklaması |
+| [SHA256SUMS](SHA256SUMS?raw=true) | İndirilen dosyaların sağlama değerleri |
+| [Paket manifesti](DESKTOP_MANIFEST.json?raw=true) | Paket kaynak commit’i, dosya listesi ve dosya başına sağlama değeri |
+
+GitHub indirmeleri için tablodaki bağlantıları kullanın. Uygulamayı açmadan önce [kurulum adımlarını](../docs/sunum/REHBER.md#ubuntu-paketini-kurma) uygulayın. Paket, daha önce kurulmuş EDA araçları ve kilitli işlemci kaynaklarıyla çalışır.
+
+İndirdiğiniz dosyalarla aynı klasörde aşağıdaki komutu çalıştırabilirsiniz. Ubuntu’da `--ignore-missing` seçeneği, yalnızca indirdiğiniz dosyaları doğrulamanıza izin verir.
+
+```bash
+sha256sum --ignore-missing -c SHA256SUMS
+```

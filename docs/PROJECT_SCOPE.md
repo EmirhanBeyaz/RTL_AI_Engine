@@ -8,6 +8,8 @@ Aynı gün state-port devamı: motora ilk kaynağa bağlı, bit düzeyinde rol f
 
 ## 27 Aralık akademik demo
 
+15 Aralık DT-01 ile Ubuntu 24.04 yerel masaüstü ve taşınabilir `0.18.0-rc.3` teslim kapsamına girdi. Kabul mevcut kombinasyonel demo ve kullanıcı RTL iş akışlarını ayrı GTK penceresinde, otomatik kimlik ve native dosya iletişim kutularıyla doğrular. Windows x86-64 WebView2/WSL2 dağıtımı için build altyapısı hazır. Windows çalıştırma ve native EDA kabiliyeti ayrı ve açık kabul kapılarıdır. [DT-01 sonuçları ve kurulum](DT01_DESKTOP_APPLICATION.md).
+
 2 Aralık 2026 itibarıyla birincil teslim, gerçek EDA'ya bağlı, grafik arayüzlü ve AI destekli modül optimizasyon demosudur. Tam çekirdek CV32E40P eşdeğerliği, fiziksel tasarım, multicore ve SCI-E araştırma hedefleri uzun vadeli iş olarak sürer. CG-C PARTIAL ve 83 bitlik state öncülü açık doğrulama yükümlülüğüdür. Demo kabulü, seçilen modülün gerçek RTL ve mapped-netlist proof'larına ve ölçümüne dayanır. Aşağıdaki eski plan kayıtları kendi tarihlerindeki durumu gösterir.
 
 | Faz | Hedef zaman | Teslim |
