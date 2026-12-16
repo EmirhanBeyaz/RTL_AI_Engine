@@ -1,12 +1,12 @@
 # RTL AI Engine
 
-RTL AI Engine, bir dijital devrenin aynı işi yapan daha küçük veya daha hızlı bir sürümünü bulmaya çalışan bir masaüstü uygulamasıdır. Uygulama önce devrenin mevcut durumunu ölçer. Bir değişikliği önermeden önce devrenin aynı şekilde çalıştığını matematiksel olarak kontrol eder ve seçilen hedefe göre tekrar ölçer.
+RTL AI Engine, bir dijital devrenin aynı işi yapan daha küçük veya daha hızlı bir sürümünü bulmaya çalışan bir masaüstü uygulamasıdır. Uygulama önce devrenin mevcut durumunu ölçer. Bir değişikliği kabul etmeden önce devrenin aynı şekilde çalıştığını matematiksel olarak kontrol eder ve seçilen hedefe göre tekrar ölçer.
 
 ## Sunumu inceleyin
 
 - **[Adım adım proje rehberi](docs/sunum/REHBER.md)** · Projeyi ilk kez görenler için terimler, ekranlar, demo ve sonuçların anlamı.
 - **[PDF rehberini indirin](downloads/RTL-AI-Engine-Proje-Rehberi.pdf?raw=true)** · Kurulum gerekmeden okunabilir.
-- **[Ubuntu 24.04 uygulamasını indirin](downloads/rtl-ai-engine-0.18.0-rc.4-ubuntu24.04-x86_64.tar.gz?raw=true)** · Hazır deney ortamında çalışır. [Kurulum ve gereksinimler](docs/sunum/REHBER.md#ubuntu-paketini-kurma) · [Dosya doğrulama](downloads/README.md)
+- **[Ubuntu 24.04 uygulamasını indirin](downloads/rtl-ai-engine-0.18.0-rc.4-ubuntu24.04-x86_64.tar.gz?raw=true)** · Hazır deney ortamında çalışır. [Kurulum ve gereksinimler](docs/sunum/REHBER.md#6-ubuntu-paketini-kurma) · [Dosya doğrulama](downloads/README.md)
 
 ![Optimizasyon Stüdyosu, hedef alanlarından önce ölçülen dekoder alanını, hücre sayısını ve veri varış süresini gösteriyor.](docs/sunum/optimizasyon-studyosu.png)
 

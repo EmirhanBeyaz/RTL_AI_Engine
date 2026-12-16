@@ -6,8 +6,9 @@
 | [Proje rehberi · PDF](RTL-AI-Engine-Proje-Rehberi.pdf?raw=true) | Uygulamanın amacı, demo adımları ve sonuçların açıklaması |
 | [SHA256SUMS](SHA256SUMS?raw=true) | İndirilen dosyaların sağlama değerleri |
 | [Paket manifesti](DESKTOP_MANIFEST.json?raw=true) | Paket kaynak commit’i, dosya listesi ve dosya başına sağlama değeri |
+| [Ubuntu kabul kaydı](UBUNTU_ACCEPTANCE.json?raw=true) | Açılan paketten yeniden ölçülen referans, ALU ve komut çözücü sonuçları |
 
-GitHub indirmeleri için tablodaki bağlantıları kullanın. Uygulamayı açmadan önce [kurulum adımlarını](../docs/sunum/REHBER.md#ubuntu-paketini-kurma) uygulayın. Paket, daha önce kurulmuş EDA araçları ve kilitli işlemci kaynaklarıyla çalışır.
+GitHub indirmeleri için tablodaki bağlantıları kullanın. Uygulamayı açmadan önce [kurulum adımlarını](../docs/sunum/REHBER.md#6-ubuntu-paketini-kurma) uygulayın. Paket, daha önce kurulmuş EDA araçları ve kilitli işlemci kaynaklarıyla çalışır.
 
 İndirdiğiniz dosyalarla aynı klasörde aşağıdaki komutu çalıştırabilirsiniz. Ubuntu’da `--ignore-missing` seçeneği, yalnızca indirdiğiniz dosyaları doğrulamanıza izin verir.
 
