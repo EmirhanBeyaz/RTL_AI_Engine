@@ -22,3 +22,7 @@ Her iki seçilen aday eşdeğerlik kontrolünü geçti. Bilerek bozulan ALU aday
 ## Teknik inceleme
 
 [Kaynak kod ve klasörler](docs/sunum/TEKNIK_DIZIN.md) · [Masaüstü doğrulama kaydı](docs/DT01_DESKTOP_APPLICATION.md) · [Proje kapsamı](docs/PROJECT_SCOPE.md)
+
+## Yerel yapay zekâ ile işlemci inceleme önizlemesi
+
+DT-02, gerçek işlemci kaynaklarını ZIP ile açmayı ve yerel AI iş akışını kullanıcı projesinde çalıştırmayı gösterir. [Türkçe kullanım rehberi](docs/DT02_KULLANIM.md) · [Deney kapsamı](docs/DT02_DESKTOP_AI_INTEGRATION.md) · [Ubuntu önizlemesini indir](downloads/rc.5/rtl-ai-engine-0.18.0-rc.5-ubuntu24.04-x86_64.tar.gz?raw=true)

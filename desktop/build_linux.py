@@ -11,7 +11,8 @@ import tarfile
 from rtl_engine.execution import DiskReserve
 from scripts.build_release import BUDGET, SOURCE, git, inventory
 
-VERSION = "0.18.0-rc.4"
+VERSION = "0.18.0-rc.5"
+SUPPORTED_MANIFEST_RELEASES = {"0.18.0-rc.4", VERSION}
 MANIFEST = "DESKTOP_MANIFEST.json"
 DESKTOP_SOURCE = (
     *(path for path in SOURCE if path != "artifacts/published/academic-demo.json"),
@@ -32,7 +33,7 @@ def verify_desktop(bundle):
     with tarfile.open(bundle, "r:gz") as archive:
         members, files = inventory(archive, allow_published=True)
     manifest = json.loads(files.pop(MANIFEST))
-    if (manifest["schema_version"] != 2 or manifest["release"] != VERSION
+    if (manifest["schema_version"] != 2 or manifest["release"] not in SUPPORTED_MANIFEST_RELEASES
             or not re.fullmatch(r"[a-f0-9]{40}", manifest["source_commit"])):
         raise ValueError("Unexpected desktop release identity")
     modes = {name: member.mode for name, member in members.items()}
