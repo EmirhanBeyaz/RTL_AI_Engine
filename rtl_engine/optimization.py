@@ -748,7 +748,8 @@ def optimize(config, target_file, provider, policy: RankingPolicy | ObjectivePla
                             if not multi_objective:
                                 trial["within_constraints"] = bool(policy.within_constraints(trial))
                                 trial["eligible"] = bool(trial["within_constraints"] and policy.accepts(trial, baseline))
-                            attempt["status"] = "VERIFIED_IMPROVEMENT" if trial["eligible"] else "VERIFIED_NO_IMPROVEMENT"
+                            improved = not multi_objective and trial["eligible"]
+                            attempt["status"] = "VERIFIED_IMPROVEMENT" if improved else "VERIFIED_NO_IMPROVEMENT"
                         if (model_routes and model_routes.reviewer and attempt["status"] in {
                                 "FAIL", "VERIFIED_IMPROVEMENT", "VERIFIED_NO_IMPROVEMENT"}
                                 and (interaction is None or interaction["critique_rounds"] < orchestration.max_critique_rounds)):

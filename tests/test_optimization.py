@@ -16,6 +16,7 @@ from rtl_engine.configuration import load_config
 from rtl_engine.eda_runner import EDARunner, PROJECT
 from rtl_engine.execution import ExecutionBudget, ExecutionStopped, execution_budget, run_command, sha256
 from rtl_engine.experiment_store import ExperimentStore
+from rtl_engine.objectives import ObjectivePlan
 from rtl_engine.optimization import AREA, ARRIVAL, ConstrainedMinimum, Limits, optimize
 
 
@@ -72,6 +73,18 @@ def test_no_improvement_and_candidate_budget(setup):
     assert result["best"]["name"] == "reference"
     assert result["stop_reason"] == "CANDIDATE_LIMIT"
     assert [a["status"] for a in result["attempts"]] == ["FAIL"]
+
+
+def test_verified_candidate_does_not_claim_an_unselected_objective_gain(setup):
+    config, store, root = setup
+    policy = ObjectivePlan.parse({"schema_version": 1, "mode": "performance",
+                                  "scope": {"kind": "module", "target": config.top}})
+    result = optimize(config, "reference.sv", FileProvider(files(config)[:1]),
+                      policy, Limits(1, 60, 30), store, root)
+    assert result["status"] == "NO_IMPROVEMENT" and result["best"]["name"] == "reference"
+    candidate = result["trials"][1]
+    assert candidate["equivalence"]["status"] == "PASS"
+    assert candidate["status"] == "VERIFIED_NO_IMPROVEMENT" and candidate["eligible"] is False
 
 
 def test_strategy_can_stop_after_observing_verified_feedback(setup):
