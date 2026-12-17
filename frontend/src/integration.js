@@ -56,6 +56,9 @@ export function jobSettings(profile, operation, draft) {
   if (operation === "optimize" && draft.provider && meta.model_routing?.generator_choices?.[draft.provider]) {
     output.model_provider = draft.provider;
   }
+  if (operation === "optimize" && draft.workflow) {
+    output.desktop_workflow = draft.workflow;
+  }
   if (operation === "optimize" && meta.model_routing?.schema_version === 2 && draft.calls) {
     output.provider_budget = { calls: Number(draft.calls) };
   }
@@ -76,8 +79,13 @@ export function optimizationFields(ctx) {
   const numeric = (key, label, value, min, max, step, placeholder) =>
     input(key, label, draft[key] ?? value, current => actions.setting(key, current), min, max, step, placeholder);
   const choices = Object.entries(meta.model_routing?.generator_choices ?? {});
-  const modes = ["performance", "area", "power", "balanced", "custom", "pareto"];
+  const powerAvailable = !ctx.desktop || Number.isFinite(baseline?.metrics?.power_mw);
+  const modes = ["performance", "area", ...(powerAvailable ? ["power"] : []), "balanced", "custom", "pareto"];
+  const objectiveMetrics = Object.entries(metrics).filter(([key]) => powerAvailable || key !== "power_mw");
   return h("div", { class: "stack" },
+    operation === "optimize" && profile.desktop_workflows?.length > 0 &&
+      field("workflow", t("Desktop workflow"), [["", t("Profile default")],
+        ...profile.desktop_workflows.map(item => [item.id, `${item.id} · ${item.mode}`])]),
     operation === "optimize" && choices.length > 0 && h("div", { class: "form-fields" },
       field("provider", t("Generator route"), [["", t("Profile default")], ...choices.map(([id, choice]) =>
         [id, `${id} · ${choice.providers?.map(p => p.mode ?? p.location).join(" → ")}`])])),
@@ -85,19 +93,20 @@ export function optimizationFields(ctx) {
       h("div", { class: "form-fields" },
         field("mode", t("Objective"), [["", t("Profile default")], ...modes.map(mode => [mode, mode[0].toUpperCase() + mode.slice(1)])]),
         ["custom", "pareto"].includes(draft.mode) && [
-          field("firstMetric", t("First objective"), Object.entries(metrics), "delay_ns"),
-          field("secondMetric", t("Second objective"), [...Object.entries(metrics), ["none", t("Omit")]], "standard_cell_area_um2")],
+          field("firstMetric", t("First objective"), objectiveMetrics, "delay_ns"),
+          field("secondMetric", t("Second objective"), [...objectiveMetrics, ["none", t("Omit")]], "standard_cell_area_um2")],
         draft.mode === "performance" && field("pathMetric", t("Timing metric"), Object.entries(metrics).filter(([key]) =>
           !["standard_cell_area_um2", "power_mw"].includes(key)), "delay_ns")),
       draft.mode === "balanced" && h("div", { class: "form-fields" },
         numeric("delayWeight", t("Arrival weight"), 1, 0), numeric("areaWeight", t("Area weight"), 1, 0),
-        numeric("powerWeight", t("Power weight"), 0, 0)),
+        powerAvailable && numeric("powerWeight", t("Power weight"), 0, 0)),
       h("div", { class: "form-fields" },
-        ...Object.entries(constraints).map(([key, label]) => numeric(key, t(label), "", key.startsWith("max") ? 0 : undefined,
+        ...Object.entries(constraints).filter(([key]) => powerAvailable || key !== "max_power_mw")
+          .map(([key, label]) => numeric(key, t(label), "", key.startsWith("max") ? 0 : undefined,
           undefined, undefined, defaults[key])),
         numeric("candidates", t("Candidate limit"), "", 1, meta.max_candidates, 1, meta.max_candidates),
         numeric("eda", t("EDA evaluation limit"), "", 1, meta.max_eda_evaluations ?? meta.max_candidates, 1,
-          meta.max_eda_evaluations ?? meta.max_candidates))),
+          meta.max_eda_evaluations ?? meta.max_candidates)), !powerAvailable && note(t("Power requires an activity-based measurement."))),
     operation === "optimize" && meta.model_routing?.schema_version === 2 &&
       numeric("calls", t("Provider call limit"), "", 1, undefined, 1),
     operation === "optimize" && h("label", { class: "permission" },

@@ -257,12 +257,13 @@ test("RTL import preserves selected order, file bytes, include declarations and 
   const file = { name: "top.sv", size: rtl.length, arrayBuffer: async () => Uint8Array.from(rtl).buffer };
   const draft = { name: "User IP", top: "top", files: [file], order: "top.sv", includes: ".",
     defines: '{"FEATURE":1}', parameters: '{"WIDTH":8}' };
-  const body = await importPayload(draft);
+  const limits = { files: 256, file_bytes: 2 * 2 ** 20, source_bytes: 24 * 2 ** 20 };
+  const body = await importPayload(draft, limits);
   assert.deepEqual(body, { name: "User IP", top: "top", files: [{ path: "top.sv", data: rtl.toString("base64") }],
     order: ["top.sv"], include_dirs: ["."], defines: { FEATURE: 1 }, parameters: { WIDTH: 8 } });
-  await assert.rejects(importPayload({ ...draft, defines: "[]" }), /Defines must be a JSON object/);
-  await assert.rejects(importPayload({ ...draft, files: [{ ...file, size: 256 * 1024 + 1 }] }), /256 KiB/);
-  const packed = await importPayload({ ...draft, files: [{ ...file, name: "project.zip" }] });
+  await assert.rejects(importPayload({ ...draft, defines: "[]" }, limits), /Defines must be a JSON object/);
+  await assert.rejects(importPayload({ ...draft, files: [{ ...file, size: limits.file_bytes + 1 }] }, limits), /Import size limit/);
+  const packed = await importPayload({ ...draft, files: [{ ...file, name: "project.zip" }] }, limits);
   assert.equal(packed.archive, rtl.toString("base64"));
   assert.equal(packed.files, undefined);
 });

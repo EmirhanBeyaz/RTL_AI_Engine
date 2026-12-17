@@ -1,4 +1,4 @@
-import { badge, button, h, link, note, pairs, panel } from "./components.js";
+import { badge, button, h, link, note, pairs, panel, table } from "./components.js";
 import { errorText, number } from "./model.js";
 import { href } from "./navigation.js";
 import { t } from "./i18n.js";
@@ -24,6 +24,33 @@ const units = {
   hold_worst_slack_ns: ["Hold slack (ns)", 6],
 };
 
+function adviceSettings(advice, reference, actions) {
+  const fields = [
+    ["mode", "Optimization mode", null, "User objective and timing/area trade-off"],
+    ["max_area_um2", "Maximum area (µm²)", "standard_cell_area_um2", advice.choices.area_bound === "measured" ?
+      "Reference upper bound" : "Profile upper bound"],
+    ["max_delay_ns", "Maximum arrival (ns)", "delay_ns", advice.choices.arrival_bound === "measured" ?
+      "Reference upper bound" : "Profile upper bound"],
+    ["min_setup_slack_ns", "Minimum setup slack (ns)", "worst_slack_ns", "Unchanged timing floor"],
+    ["min_hold_slack_ns", "Minimum hold slack (ns)", "hold_worst_slack_ns", "Unchanged timing floor"],
+    ["candidates", "Candidates", null, "Request budget within profile limits"],
+    ["eda", "EDA evaluations", null, "Request budget within profile limits"],
+  ];
+  return h("div", { class: "stack" },
+    pairs([[t("Local AI advice"), badge(advice.status)],
+      [t("Origin"), t(advice.origin === "MODEL_CHOICE" ? "Model choice" : "Measured fallback")],
+      [t("Measurement stage"), t("Mapped, pre-route")], [t("Power (mW)"), badge(advice.power)]]),
+    table([t("Parameter"), t("Reference"), t("Suggested value"), t("Basis"), t("Actions")],
+      fields.map(([key, label, metric, basis]) => [
+        t(label), metric ? number(reference.metrics[metric], 6) : "—", advice.settings[key], t(basis),
+        button(t("Apply"), () => actions.applyStarter({ [key]: String(advice.settings[key]) })),
+      ])),
+    button(t("Apply all suggestions"), () => actions.applyStarter(Object.fromEntries(
+      Object.entries(advice.settings).map(([key, value]) => [key, String(value)])))),
+    (reference.metrics.worst_slack_ns < 0 || reference.metrics.hold_worst_slack_ns < 0) &&
+      note(t("The reference has a timing violation. Its proof and timing constraints remain in force."), "error"));
+}
+
 export function baselinePanel(ctx) {
   const { profile, actions } = ctx;
   if (!profile.optimization) return null;
@@ -41,6 +68,7 @@ export function baselinePanel(ctx) {
       [t("Profile RTL overrides"), params.length ? h("code", { class: "hash" }, params.map(([k, v]) => `${k}=${v}`).join(" · ")) :
         t("No explicit RTL parameter overrides")],
       ...(value ? [[t("Technology library"), value.technology], [t("Clock period (ns)"), number(value.clock?.period_ns, 3)],
+        [t("Clock frequency (MHz)"), number(value.clock?.period_ns > 0 ? 1000 / value.clock.period_ns : null, 3)],
         [t("Clock model"), value.clock?.port ?? t("Virtual clock")],
         [t("Technology corner"), value.pvt && `${value.pvt.voltage_v} V · ${value.pvt.temperature_c} °C`],
         [t("Source files"), value.source_file_count], [t("Default timing ceiling (ns)"), number(limits?.max_delay_ns, 6)],
@@ -53,6 +81,7 @@ export function baselinePanel(ctx) {
         !measured && note(t("No verified reference measurement is available for this source and configuration.")),
       measured && pairs([
         ...Object.entries(units).map(([key, [label, precision]]) => [t(label), number(value.metrics[key], precision)]),
+        ["WNS (ns)", number(value.timing_diagnostics?.wns_ns, 6)], ["TNS (ns)", number(value.timing_diagnostics?.tns_ns, 6)],
         [t("Mapped cells"), value.mapped_cells], [t("I/O ports"), value.ports], [t("Power (mW)"), t("Power not measured")],
         [t("Measurement stage"), t("Mapped, pre-route")], [t("Run"), h("code", { class: "hash" }, value.job_id)],
       ]),
@@ -69,11 +98,12 @@ export function baselinePanel(ctx) {
       h("div", { class: "actions" },
         button(t("Use Area starting point"), () => actions.applyStarter(starter.area)),
         button(t("Use Performance starting point"), () => actions.applyStarter(starter.performance))),
-      value.local_advice ? h("div", { class: "stack" },
+      (value.local_advice || ctx.desktop) ? h("div", { class: "stack" },
         pairs([[t("Model / Provider"), value.advice_model ?? "—"]]),
         button(t("Ask local AI"), actions.askBaseline, { disabled: advice?.loading }),
         advice?.loading && note(t("Loading…")), advice?.error && note(errorText(advice.error), "error"),
-        advice?.value && (advice.value.status === "PASS" && starter[advice.value.objective] ?
+        advice?.value && (advice.value.settings ? adviceSettings(advice.value, value, actions) :
+          advice.value.status === "PASS" && starter[advice.value.objective] ?
           h("div", { class: "stack" }, pairs([[t("Local AI advice"), t(advice.value.objective === "area" ? "Area" : "Performance")],
             [t("Model / Provider"), advice.value.model]]),
           button(t("Apply AI suggestion"), () => actions.applyStarter(starter[advice.value.objective]))) :

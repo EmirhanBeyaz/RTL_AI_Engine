@@ -3,6 +3,7 @@ import { badge, button, h, link, note, pairs, panel, table } from "./components.
 import { candidateOrigin, matchingCall, modelEvents, number, provenMeasurement, roleText,
   strategyDetails, strategyText } from "./model.js";
 import { href } from "./navigation.js";
+import { desktopModelManager } from "./desktop-models.js";
 
 const displayRole = role => t(roleText[role]) ?? role;
 
@@ -55,6 +56,7 @@ export function modelManager(ctx) {
   const recorded = ctx.result?.model_routing;
   const inventory = ctx.remoteData.providers;
   return h("div", { class: "stack" },
+    desktopModelManager(ctx),
     panel(t("Configured model profiles"),
       button(inventory?.loading ? t("Loading…") : t("Refresh provider inventory"), () => ctx.actions.read("providers"),
         { disabled: inventory?.loading }),

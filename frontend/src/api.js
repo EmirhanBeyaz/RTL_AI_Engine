@@ -108,6 +108,9 @@ export function createApi(onUnauthorized, fetcher = fetch) {
       requireShape(name(profile));
       return request("baseline-advice", "POST", { profile }, false, {}, 32000);
     },
+    async studioAdvice(data) {
+      return request("studio-advice", "POST", data, false, {}, 38000);
+    },
     async preferences(language) {
       return language === undefined ? request("workbench-preferences") : request("workbench-preferences", "POST", { language });
     },
@@ -139,6 +142,15 @@ export function createApi(onUnauthorized, fetcher = fetch) {
       requireShape(typeof data?.project?.id === "string" && /^imported-[0-9a-f]{32}$/.test(data.project.id) &&
         sha(data.project.revision_sha256) && data.project.status === "REGISTERED");
       return data.project;
+    },
+    async projectPreflight(body) {
+      return body === undefined ? request("project-preflight") : request("project-preflight", "POST", body);
+    },
+    async desktopModels(change) {
+      return change === undefined ? request("desktop-models") : request("desktop-models", "POST", change);
+    },
+    async desktopModelProbe(id, inference) {
+      return request("desktop-model-probe", "POST", { id, inference }, false, {}, 35000);
     },
     async environment() { return request("environment"); },
     async providers() { return request("providers"); },

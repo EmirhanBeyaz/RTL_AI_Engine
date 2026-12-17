@@ -17,6 +17,7 @@ const state = {
   nativeArtifact: null, importDraft: {}, importState: null,
   draft: {}, remoteData: {}, instanceDraft: {}, instancePreview: null, retryBusy: false,
   reference: {},
+  modelDraft: {}, workflowDraft: {},
   compact: false, hideInspector: false,
   inspectorWidth: 294,
 };
@@ -43,6 +44,13 @@ const actions = {
   },
   read: readIntegration, impact: previewImpact,
   importProject: registerProject,
+  discoverProject: () => registerProject(true),
+  desktopModels: change => readDesktopModels(change),
+  desktopProbe: (id, inference) => readDesktopModels(null, id, inference),
+  desktopDraft: (kind, value, redraw = false) => {
+    state[kind + "Draft"] = value;
+    if (redraw) render();
+  },
   importField: (name, value, redraw = false) => {
     state.importDraft[name] = value;
     if (redraw) render();
@@ -329,13 +337,17 @@ async function measureBaseline() {
 async function askBaseline() {
   const profile = context().profile;
   const reference = state.reference[profile?.profile_sha256];
-  if (!reference?.value?.local_advice || reference.advice?.loading) return;
+  if ((!state.desktop && !reference?.value?.local_advice) || reference?.value?.status !== "MEASURED" || reference.advice?.loading) return;
   const current = session;
   const pending = reference.advice = { loading: true };
   render();
   try {
-    pending.value = await api.baselineAdvice(profile.name);
-    if (pending.value.status === "PASS" && pending.value.source_sha256 !== reference.value.source_sha256) {
+    const workflow = state.draft.workflow;
+    const goal = state.draft.mode;
+    pending.value = state.desktop ? await api.studioAdvice({ profile: profile.name,
+      ...(workflow ? { workflow } : {}), ...(["area", "performance", "balanced", "custom", "pareto"].includes(goal) ? { goal } : {}) }) :
+      await api.baselineAdvice(profile.name);
+    if (pending.value.source_sha256 && pending.value.source_sha256 !== reference.value.source_sha256) {
       throw new ApiError(0, "INVALID_API_RESPONSE");
     }
   } catch (error) {
@@ -466,21 +478,29 @@ async function openProject(profile, operation) {
   }
 }
 
-async function registerProject() {
+async function registerProject(preview = false) {
   if (!state.connected || state.importState?.busy) return;
   const current = session;
   const pending = state.importState = { busy: true };
   const draft = { ...state.importDraft };
   render();
   try {
+    const limits = await api.projectPreflight();
     let payload;
     try {
-      payload = await importPayload(draft);
+      payload = await importPayload(draft, limits);
     } catch (error) {
       pending.error = { message: error.message, local: true };
       return;
     }
     if (current !== session) return;
+    if (preview) {
+      pending.discovery = await api.projectPreflight(payload);
+      if (!state.importDraft.top && pending.discovery.top_candidates.length === 1) {
+        state.importDraft.top = pending.discovery.top_candidates[0].name;
+      }
+      return;
+    }
     pending.project = await api.importProject(payload);
     const profiles = await api.profiles();
     if (current === session) {
@@ -492,6 +512,25 @@ async function registerProject() {
     pending.error = error;
   } finally {
     pending.busy = false;
+    if (current === session) render();
+  }
+}
+
+async function readDesktopModels(change, id, inference) {
+  if (!state.connected) return;
+  const current = session;
+  const key = id ? `desktop-probe:${id}` : "desktop-models";
+  if (state.remoteData[key]?.loading) return;
+  const pending = { value: state.remoteData[key]?.value, loading: true };
+  state.remoteData[key] = pending;
+  render();
+  try {
+    pending.value = id ? await api.desktopModelProbe(id, inference) : await api.desktopModels(change ?? undefined);
+    if (change && current === session) state.profiles = await api.profiles();
+  } catch (error) {
+    pending.error = error;
+  } finally {
+    pending.loading = false;
     if (current === session) render();
   }
 }

@@ -3,9 +3,6 @@ import { badge, button, h, link, note, pairs, panel, table } from "./components.
 import { href } from "./navigation.js";
 import { errorText, number } from "./model.js";
 
-const FILE_LIMIT = 256 * 1024;
-const SOURCE_LIMIT = 2 * 1024 * 1024;
-
 function encoded(bytes) {
   const chunks = [];
   for (let offset = 0; offset < bytes.length; offset += 8192) {
@@ -14,12 +11,13 @@ function encoded(bytes) {
   return btoa(chunks.join(""));
 }
 
-export async function importPayload(draft) {
+export async function importPayload(draft, limits) {
   const files = draft.files ?? [];
   const archive = files.length === 1 && /\.zip$/i.test(files[0].name);
-  if (!files.length || files.length > 48 || files.some(file => !file.size || file.size > (archive ? SOURCE_LIMIT : FILE_LIMIT)) ||
-      files.reduce((size, file) => size + file.size, 0) > SOURCE_LIMIT) {
-    throw new Error(t("Choose up to 48 sources, 256 KiB each and 2 MiB total, or one ZIP up to 2 MiB."));
+  if (!files.length || files.length > limits.files ||
+      files.some(file => !file.size || file.size > (archive ? limits.source_bytes : limits.file_bytes)) ||
+      files.reduce((size, file) => size + file.size, 0) > limits.source_bytes) {
+    throw new Error(`${t("Import size limit")}: ${limits.files} · ${limits.file_bytes} B · ${limits.source_bytes} B`);
   }
   if (!archive && files.some(file => !/\.(?:v|sv|vh|svh)$/i.test(file.name))) {
     throw new Error(t("Choose Verilog/SystemVerilog files or a single ZIP."));
@@ -35,6 +33,7 @@ export async function importPayload(draft) {
   };
   const body = { name: draft.name?.trim(), top: draft.top?.trim(), include_dirs: list(draft.includes),
     defines: readMap("defines", t("Defines")), parameters: readMap("parameters", t("Parameters")) };
+  if (draft.inspectOnly) body.inspect_only = true;
   if (draft.target?.trim()) body.target = draft.target.trim();
   if (list(draft.order).length) body.order = list(draft.order);
   const encodeFile = async file => encoded(new Uint8Array(await file.arrayBuffer()));
@@ -63,31 +62,41 @@ export function projectImport(ctx) {
     row.configuration && [row.configuration.top, row.configuration.target].join(" · "), badge(row.status),
     row.status === "REGISTERED" ? h("div", { class: "actions" },
       button(t("Inspect design"), () => open(row, "inspect")),
-      button(t("Optimize project"), () => open(row, "optimize"))) : row.error]));
+      !row.configuration?.inspect_only && button(t("Optimize project"), () => open(row, "optimize"))) : row.error]));
+  const discovery = status?.discovery;
   return [panel(t("Import a local RTL project"),
     note(t("Use loose Verilog/SystemVerilog files or a ZIP to preserve subdirectories. The engine seals each source and the compile configuration as a revision.")),
     h("form", { class: "run-form", onsubmit: event => { event.preventDefault(); ctx.actions.importProject(); } },
       h("div", { class: "form-fields" },
         text("name", t("Project name"), { type: "text", required: true, maxlength: 72 }),
-        text("top", t("Top module"), { type: "text", required: true, maxlength: 80 })),
+        text("top", t("Top module"), { type: "text", maxlength: 80, list: "import-top-candidates" }),
+        h("datalist", { id: "import-top-candidates" }, (discovery?.top_candidates ?? [])
+          .map(row => h("option", { value: row.name }, row.file)))),
       h("label", null, t("RTL files or ZIP"), h("input", { id: "import-files", type: "file", multiple: true,
         accept: ".v,.sv,.vh,.svh,.zip", onchange: event => ctx.actions.importField("files", [...event.target.files], true) })),
-      note(draft.files?.length ? draft.files.map(file => file.name).join(" · ") :
-        t("48 files maximum, 256 KiB per source, 2 MiB expanded total.")),
+      draft.files?.length && note(draft.files.map(file => file.name).join(" · ")),
+      h("label", { class: "checkbox" }, h("input", { id: "import-inspection", type: "checkbox", checked: draft.inspectOnly,
+        onchange: event => ctx.actions.importField("inspectOnly", event.target.checked) }), t("Inspect only")),
       h("details", { open: draft.advanced || null, ontoggle: event => ctx.actions.importField("advanced", event.target.open) },
         h("summary", null, t("Compile configuration")),
         h("div", { class: "form-fields import-config" },
           text("target", t("Optimization target"), { type: "text", placeholder: "rtl/top.sv" }),
           text("includes", t("Include directories"), { type: "text", placeholder: "include, rtl" }),
-          text("order", t("Source order (one path per line)"), { rows: 3, placeholder: t("Defaults to path order") }, "textarea"),
+          text("order", t("Source order (one path per line)"), { rows: 3, placeholder: t("Automatically order package dependencies") }, "textarea"),
           h("div", { class: "import-config" },
             text("defines", t("Defines (JSON)"), { type: "text", placeholder: '{"FEATURE":1}' }),
             text("parameters", t("Top parameters (JSON)"), { type: "text", placeholder: '{"WIDTH":8}' })))),
       note(t("Native optimization is limited to supported combinational regions. Run Inspect Design to check elaboration and hierarchy.")),
-      h("div", { class: "submit-row" }, h("button", { type: "submit", class: "primary", disabled: status?.busy },
+      h("div", { class: "submit-row" },
+        button(t("Discover source files and tops"), ctx.actions.discoverProject, { disabled: status?.busy }),
+        h("button", { type: "submit", class: "primary", disabled: status?.busy },
         status?.busy ? t("Registering…") : t("Register project")))),
     status?.error && note(status.error.local ? status.error.message :
       [errorText(status.error), status.error.detail].filter(Boolean).join(" · "), "error"),
+    discovery && pairs([[t("Detected top candidates"), discovery.top_candidates.map(row =>
+      button(row.name, () => ctx.actions.importField("top", row.name, true)))],
+      [t("Source files"), discovery.source_files], [t("License files"), discovery.license_files?.join(" · ")],
+      [t("Elaboration"), badge("NOT_RUN")]]),
     status?.project && h("div", { role: "status" }, pairs([[t("Registration"), badge(status.project.status)],
       [t("Elaboration"), badge(status.project.validation)]]), projectRows([status.project]))),
   panel(t("Saved project revisions"), resource(ctx, "projects", t("Load saved projects"), data =>

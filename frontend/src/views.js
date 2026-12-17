@@ -49,6 +49,7 @@ function launchForm(ctx) {
   if (!profile) return panel(t("Run configuration"), note(t("No profiles available.")));
   const meta = profile.optimization;
   const policy = meta?.policy;
+  const workflow = profile.desktop_workflows?.find(item => item.id === ctx.draft.workflow);
   const remote = isRemote(profile, ctx.operation, ctx.draft.provider);
   return panel(t("Run configuration"), h("form", {
     class: "run-form",
@@ -63,7 +64,7 @@ function launchForm(ctx) {
     pairs([[t("Target file"), profile.target_file], [t("Top"), profile.top],
       [t("Parameters"), Object.entries(profile.parameters || {}).map(([name, value]) => `${name}=${value}`).join(" · ") || "—"]]),
     ctx.operation === "optimize" && pairs([
-      [t("Candidate source"), ({ files: t("Existing RTL file"), model_routes: t("Live model"),
+      [t("Candidate source"), workflow ? `${t("Live model")} · ${workflow.id}` : ({ files: t("Existing RTL file"), model_routes: t("Live model"),
         deterministic: t("Deterministic region transformations"),
         replay_control: t("Existing RTL control + live repair model") })[meta?.candidate_source]],
       [t("Search strategy"), t(strategyText[meta?.strategy])],
@@ -74,7 +75,8 @@ function launchForm(ctx) {
       [t("Area cap"), policy?.max_area_um2 == null ? "—" : `${number(policy.max_area_um2)} µm²`],
       [t("Budget"), meta ? format("{0} candidates · {1} s total · {2} s per candidate", meta.max_candidates,
         meta.runtime_seconds, meta.candidate_seconds) : "—"],
-    ]), ctx.operation === "optimize" && profileRouting(profile)),
+    ]), ctx.operation === "optimize" && profileRouting(workflow ?
+      { ...profile, optimization: { ...meta, model_routing: workflow } } : profile)),
   baselinePanel(ctx), optimizationFields(ctx),
   remote && h("label", { class: "permission" }, h("input", { id: "remote-consent", type: "checkbox", checked: ctx.consent,
     onchange: event => ctx.actions.consent(event.target.checked) }),
@@ -298,9 +300,20 @@ function structure(ctx, analysis = false) {
           table([t("Candidate check"), t("Status")], Object.entries(data.candidate_checks ?? {}).map(([key, value]) => [key, badge(value)])));
       } else {
         const instances = Object.entries(data.instances ?? {});
+        const native = data.native_structure;
         content = h("div", null, pairs([[t("Top"), data.context?.top], [t("Frontend"), data.context?.frontend],
           [t("Context digest"), data.context_sha256], [t("Structure"), badge(data.coverage?.structure)]]),
-          instanceBrowser(instances));
+          instanceBrowser(instances),
+          native && h("details", null, h("summary", null, t("Native cell and pin summary")),
+            pairs([[t("Scope"), native.scope], [t("FSM"), badge(native.fsm)],
+              [t("Clock domains across modules"), badge(native.cross_module_clock_domains)],
+              [t("Critical timing paths"), badge(native.critical_timing_paths)]]),
+            table([t("Module"), t("Register bits"), t("Latch bits"), t("Memories"), t("Operators"),
+              t("Clock and reset pins"), t("Maximum loads / drivers")], Object.entries(native.modules).map(([name, row]) => [
+              name, row.register_bits, row.latch_bits, row.memories, Object.entries(row.operators).map(([kind, n]) => `${kind}: ${n}`).join(" · "),
+              row.clock_reset_ports.map(pin => `${pin.pin}: ${pin.bits.join(", ")}`).join(" · "),
+              `${row.max_input_pin_loads} / ${row.max_output_pin_drivers}`,
+            ]))));
       }
     } catch {
       content = note(t("Invalid or unsupported structural evidence."), "error");

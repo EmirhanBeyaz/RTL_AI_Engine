@@ -602,4 +602,63 @@ RTL proof|RTL ispatı
 RTL reference vs candidate|RTL referansı ve adayı
 RTL semantics|RTL semantiği
 RTL vs mapped netlist|RTL ve eşlenmiş netlist
+Local desktop models|Yerel masaüstü modelleri
+Load desktop models|Masaüstü modellerini yükle
+Setting ID|Ayar kimliği
+Model identity|Model kimliği
+Managed llama.cpp|Yönetilen llama.cpp
+Loopback chat completions|Yerel sohbet tamamlama
+Context tokens|Bağlam token sayısı
+GGUF path under .tools|.tools altındaki GGUF yolu
+Device|Aygıt
+CPU threads|CPU iş parçacığı
+RAM limit (bytes)|RAM sınırı (bayt)
+VRAM limit (bytes)|VRAM sınırı (bayt)
+GPU layers|GPU katman sayısı
+Loopback port|Yerel port
+Save model|Modeli kaydet
+Workflow ID|İş akışı kimliği
+Unassigned|Atanmamış
+GPU failure CPU fallback|GPU hatasında CPU'ya geç
+Call timeout (s)|Çağrı süre sınırı (sn)
+Allow native fallback|Motorun yerel dönüşümlerine geçişe izin ver
+Save workflow|İş akışını kaydet
+Check availability|Kullanılabilirliği denetle
+Test inference|Gerçek çıkarımı dene
+Registers installed runtimes and GGUF files. No download is started.|Kurulu çalışma zamanlarını ve GGUF dosyalarını kaydeder. İndirme başlatılmaz.
+Saved workflows|Kayıtlı iş akışları
+Outside providers remain operator-configured. These settings use only local models.|Uzak sağlayıcıları operatör yapılandırır. Buradaki ayarlar yerel modelleri kullanır.
+Desktop workflow|Masaüstü iş akışı
+Profile default|Profil varsayılanı
+Inspect only|Yalnız inceleme
+Discover source files and tops|Kaynakları ve üst modülleri keşfet
+Detected top candidates|Bulunan üst modül adayları
+Automatically order package dependencies|Paket bağımlılıklarına göre otomatik sırala
+Import size limit|İçe aktarma boyut sınırı
+Reference upper bound|Referanstan türetilen üst sınır
+Profile upper bound|Profil üst sınırı
+Unchanged timing floor|Profil zamanlama alt sınırı
+Request budget within profile limits|Profil sınırları içindeki iş bütçesi
+User objective and timing/area trade-off|Kullanıcı hedefi ve alan-zamanlama dengesi
+Model choice|Modelin seçimi
+Measured fallback|Ölçüme dayalı varsayılan
+Suggested value|Önerilen değer
+Basis|Dayanak
+Apply all suggestions|Tüm önerileri uygula
+The reference has a timing violation. Its proof and timing constraints remain in force.|Referansta zamanlama ihlali var. İspat ve zamanlama kısıtları geçerliliğini koruyor.
+Input token budget|Girdi token bütçesi
+Output token budget|Çıktı token bütçesi
+Total model time (s)|Toplam model süresi (sn)
+Power requires an activity-based measurement.|Güç hedefi için aktivite tabanlı ölçüm gerekir.
+Clock frequency (MHz)|Saat frekansı (MHz)
+License files|Lisans dosyaları
+Native cell and pin summary|Hücre ve pin özeti
+Clock domains across modules|Modüller arası saat alanları
+Critical timing paths|Kritik zamanlama yolları
+Register bits|Yazmaç bitleri
+Latch bits|Latch bitleri
+Memories|Bellekler
+Operators|Operatörler
+Clock and reset pins|Saat ve sıfırlama pinleri
+Maximum loads / drivers|En yüksek yük / sürücü sayısı
 `.trim().split("\n").map(line => line.split("|")));
