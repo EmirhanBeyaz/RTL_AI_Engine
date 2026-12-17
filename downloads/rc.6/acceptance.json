@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "stage": "PRESENTATION-01",
+  "status": "PARTIAL",
+  "desktop_source_acceptance": {
+    "status": "PASS",
+    "renderer": "WebKitGTK 4.1",
+    "routes": {
+      "en": 22,
+      "tr": 22
+    },
+    "cases": {
+      "A_alu": {
+        "status": "PASS",
+        "native": "IMPROVED",
+        "area_before": 86.45,
+        "area_after": 80.066,
+        "arrival_before": 0.615191,
+        "arrival_after": 0.634165,
+        "job": "da4b180a58f54e5a8742f183f0014452"
+      },
+      "D_negative": {
+        "status": "PASS",
+        "job": "5b53f549ee6c4894a44a69c0620606a6",
+        "eqy": "FAIL",
+        "replay": "PASS",
+        "inputs": {
+          "a": 5,
+          "b": 4,
+          "op": 5
+        },
+        "outputs": {
+          "reference": {
+            "y": 5
+          },
+          "candidate": {
+            "y": 4
+          }
+        }
+      },
+      "PicoRV32_zip": {
+        "status": "PASS",
+        "archive_sha256": "4310256e529ffc30ded4a29528b7ab0f648b1a82abbd9288b70a0972b8d1cf45",
+        "source_files": 1,
+        "revision_sha256": "c886c1c856d7513d227efbee1fe4347177d3607279c39babeaba9aab002b75c1"
+      },
+      "C_pico_elaboration": {
+        "status": "PASS",
+        "job": "311fc3db85914a808d0621b5e950e1c4",
+        "hkl_sha256": "f6603ddd66f59be998b157f12d193d2713510198b58282b706c12ae837a01147",
+        "source_manifest": "cc0331fe60fc8f27e5e5dd293439892cf7b66caa18e780811a91388b1750c006"
+      },
+      "probe_qwen05_cpu": {
+        "status": "PASS",
+        "scope": "synthetic_inference",
+        "evidence": "qwen05_cpu\tqwen-review-demo · managed\tcpu\t\nCheck availability\nTest inference\nPASS\nmodel · PASS · 3.151056 s · 6 tokens\n"
+      },
+      "MUX 8 bit_zip": {
+        "status": "PASS",
+        "archive_sha256": "4f5eefc6873bd98d01a678dee789ac9ee2c67f2266feaa8a8ca0f40d912cf0af",
+        "source_files": 1,
+        "revision_sha256": "c9b222739233e50852a9ffbee842f6c76e8ccb1221a8f711c445c2e45e864a8f"
+      },
+      "B_user_ai": {
+        "status": "PASS",
+        "job": "7a2d11d540e7479895e3b3707ce824a5",
+        "native": "NO_IMPROVEMENT",
+        "zip_reimport": "PASS",
+        "calls": {
+          "qwen15_cpu:INVALID_RESPONSE": 1,
+          "qwen05_cpu:PASS": 1,
+          "qwen15_cpu:PASS": 1
+        }
+      },
+      "help_and_restart": {
+        "status": "PASS",
+        "locales": [
+          "en",
+          "tr"
+        ],
+        "stored_help_dismissal": true
+      }
+    },
+    "wall_seconds": 66.68
+  },
+  "package": {
+    "status": "PASS",
+    "version": "0.18.0-rc.6",
+    "source_commit": "4ecbf6986218e6a1b1ee1b718c9d6db0a26dbaf0",
+    "files": 456,
+    "identical_builds": 2,
+    "isolated_dependency_reuse": "PASS",
+    "desktop_tool_doctor": "PASS",
+    "isolated_full_doctor": "PARTIAL",
+    "isolated_doctor_reason": "Sandbox denied creation of loopback sockets",
+    "isolated_gui": "NOT_RUN"
+  },
+  "pdf": {
+    "status": "PASS",
+    "pages": 19,
+    "paper": "A4",
+    "language": "tr"
+  },
+  "tests": {
+    "python": 85,
+    "javascript": 24,
+    "full": "BLOCKED",
+    "full_required_bytes": 4250000000,
+    "available_bytes_at_full_check": 2185478144
+  },
+  "original_rc4_and_rc5": "PASS",
+  "clean_host_dependency_installation": "NOT_RUN",
+  "windows_runtime": "NOT_RUN",
+  "new_research_algorithm": "UNSELECTED",
+  "evidence": {
+    "source_desktop": "artifacts/presentation01/source-FyCA8TCb/run/desktop-evidence.json",
+    "isolated_desktop_doctor": "artifacts/presentation01/desktop-doctor.json",
+    "native_screenshot_retake": "BLOCKED_AUTOMATIC_APPROVAL_LIMIT"
+  }
+}
