@@ -1,5 +1,14 @@
 # Uygulama ve rehberi indirin
 
+**Güncel Ubuntu 24.04 önizlemesi ve sunum kılavuzu**
+
+- [Ubuntu uygulaması · rc.6](rc.6/rtl-ai-engine-0.18.0-rc.6-ubuntu24.04-x86_64.tar.gz?raw=true)
+- [Güncel Türkçe PDF](rc.6/RTL-AI-Engine-Proje-Rehberi.pdf?raw=true)
+- [SHA256SUMS](rc.6/SHA256SUMS?raw=true) · [Paket manifesti](rc.6/DESKTOP_MANIFEST.json?raw=true)
+- [Kurulum](../docs/sunum/KURULUM.md) · [Örnek deneyler](../docs/sunum/ORNEK_DENEYLER.md)
+
+## Önceki rc.5 önizlemesi
+
 DT-02 önizlemesi için [Ubuntu rc.5 paketini](rc.5/rtl-ai-engine-0.18.0-rc.5-ubuntu24.04-x86_64.tar.gz?raw=true), [sağlama listesini](rc.5/SHA256SUMS?raw=true) ve [Türkçe kullanım rehberini](../docs/DT02_KULLANIM.md) kullanın. İşlemci içe aktarma ve yerel AI kabulü kendi kapsamıyla kayıtlıdır. [DT-02 kabul kaydı](rc.5/acceptance.json)
 
 ## rc.4 akademik sunum paketi
