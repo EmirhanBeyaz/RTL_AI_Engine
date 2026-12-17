@@ -7,7 +7,7 @@ import re
 import secrets
 from shutil import disk_usage
 import signal
-from threading import BoundedSemaphore, Event
+from threading import BoundedSemaphore, Event, Lock
 from urllib.parse import parse_qs, urlsplit
 
 from .instance_optimization import SCHEMA as INSTANCE_SCHEMA, preview as instance_preview
@@ -26,6 +26,7 @@ from .physical_route import validate_physical_report
 JOB_ID = re.compile(r"[0-9a-f]{32}")
 MAX_BODY = 8192
 PROJECT_UPLOADS = BoundedSemaphore(2)
+PREFERENCES_LOCK = Lock()
 ASSET = re.compile(r"/workbench/src/[a-z][a-z0-9-]*\.(js|css)")
 
 
@@ -83,6 +84,36 @@ class JobHandler(BaseHTTPRequestHandler):
             return json.loads(self.rfile.read(int(size[0])))
         except (ValueError, RecursionError) as error:
             raise RequestError(400, "INVALID_JSON_BODY") from error
+
+    def workbench_preferences(self, path):
+        update = None
+        if self.command == "POST":
+            update = self.body(128)
+            if (not isinstance(update, dict) or not update or set(update) - {"language", "help_seen"}
+                    or ("language" in update and update["language"] not in ("tr", "en"))
+                    or ("help_seen" in update and type(update["help_seen"]) is not bool)):
+                raise RequestError(400, "INVALID_WORKBENCH_PREFERENCES")
+        with PREFERENCES_LOCK:
+            try:
+                with path.open("rb") as stream:
+                    saved = json.loads(stream.read(128))
+                if not isinstance(saved, dict):
+                    saved = {}
+            except (OSError, ValueError):
+                saved = {}
+            language = saved.get("language")
+            value = {"language": language if language in ("tr", "en") else None}
+            if type(saved.get("help_seen")) is bool:
+                value["help_seen"] = saved["help_seen"]
+            if update is not None:
+                value.update(update)
+                staging = path.with_suffix(f".{secrets.token_hex(8)}.tmp")
+                try:
+                    save_json(staging, value)
+                    staging.replace(path)
+                finally:
+                    staging.unlink(missing_ok=True)
+        return self.send_json(200, value)
 
     @staticmethod
     def limit(query):
@@ -244,25 +275,7 @@ class JobHandler(BaseHTTPRequestHandler):
         if url.path == "/v1/studio-advice" and self.command == "POST":
             return self.send_json(200, self.server.engine.studio_advice(self.body(), queue))
         if url.path == "/v1/workbench-preferences" and self.server.workbench:
-            path = queue.root / "workbench-preferences.json"
-            if self.command == "GET":
-                try:
-                    with path.open("rb") as stream:
-                        value = json.loads(stream.read(128))
-                    language = value.get("language") if isinstance(value, dict) else None
-                except (OSError, ValueError):
-                    language = None
-                return self.send_json(200, {"language": language if language in ("tr", "en") else None})
-            body = self.body(128)
-            if not isinstance(body, dict) or set(body) != {"language"} or body["language"] not in ("tr", "en"):
-                raise RequestError(400, "INVALID_WORKBENCH_PREFERENCES")
-            staging = path.with_suffix(f".{secrets.token_hex(8)}.tmp")
-            try:
-                save_json(staging, body)
-                staging.replace(path)
-            finally:
-                staging.unlink(missing_ok=True)
-            return self.send_json(200, body)
+            return self.workbench_preferences(queue.root / "workbench-preferences.json")
         if url.path == "/v1/jobs":
             if self.command == "GET":
                 return self.send_json(200, {"jobs": queue.list(self.limit(url.query))})

@@ -217,3 +217,41 @@ textarea { font-family: var(--mono); resize: vertical; }
 .import-config { margin-top: 8px; }
 .import-config label + label { margin-top: 6px; }
 .instance-results, .instance > div { min-width: 0; }
+
+.welcome-guide { margin-bottom: 18px; }
+.help-guide .page-title { margin-bottom: 0; }
+.help-topics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 14px;
+}
+.help-topics .panel button + button { margin-left: 6px; }
+.field-caption { display: inline-flex; align-items: center; gap: 7px; }
+.field-help {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--accent, #36c6ff);
+  font-size: .78rem;
+  cursor: help;
+}
+.field-tooltip {
+  display: none;
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 5;
+  width: min(15rem, 75vw);
+  padding: 9px;
+  border: 1px solid var(--line, #456077);
+  border-radius: 5px;
+  color: var(--text, #e5edf5);
+  background: var(--panel, #152131);
+  font-size: .83rem;
+  white-space: normal;
+}
+.field-help:focus .field-tooltip, .field-help:hover .field-tooltip { display: block; }

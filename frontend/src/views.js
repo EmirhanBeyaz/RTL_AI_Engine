@@ -380,6 +380,7 @@ function regionEditor(ctx) {
 }
 
 function demo(ctx) {
+  const alu = ctx.profiles.find(profile => profile.name === "alu4");
   const decoder = ctx.profiles.find(profile => profile.name === "cv32e40p_decoder_rv32imfc" &&
     profile.operations.includes("optimize"));
   const experiments = [
@@ -396,14 +397,19 @@ function demo(ctx) {
     ctx.actions.profile(name);
     ctx.actions.go("studio");
   }
-  return h("div", { class: "stack" }, panel(t("CV32E40P module walkthrough"),
+  return h("div", { class: "stack" }, alu && panel(t("Start with the 4-bit ALU"),
+    note(t("The ALU performs small calculations. The area experiment compares prepared circuits. The faulty-candidate check shows an input where the outputs differ.")),
+    h("div", { class: "actions" },
+      alu.operations.includes("optimize") && button(t("Prepare the ALU area experiment"), () => ctx.actions.startALU("optimize"), { kind: "primary" }),
+      alu.operations.includes("evaluate") && button(t("Prepare the faulty ALU check"), () => ctx.actions.startALU("evaluate")))),
+    panel(t("CV32E40P module walkthrough"),
     note(t("Use the RV32IMFC decoder profile to inspect the module, optimize the input candidates and examine the corresponding proof and measurement.")),
     h("div", { class: "actions" }, decoder ? button(t("Configure decoder run"), () => configure(decoder.name),
       { kind: "primary" }) : jump("launcher", ctx, t("Choose profile"), "button"),
       jump("formal", ctx, t("Review proof"), "button"),
       jump("metrics", ctx, t("Review measurement"), "button"))),
     panel(t("Other available demo profiles"), h("div", { class: "actions" },
-      ctx.profiles.filter(profile => profile.name === "alu4" || profile.operations.includes("optimize_instance") ||
+      ctx.profiles.filter(profile => profile.operations.includes("optimize_instance") ||
         profile.optimization?.model_routing).map(profile => button(profile.name, () => configure(profile.name))))),
     experiments.length > 0 && panel(t("Live CV32E40P decoder experiments"),
       note(t("The two strategies start from the pinned reference. The replay control begins with the declared failing RTL file.")),

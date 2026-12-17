@@ -661,4 +661,64 @@ Memories|Bellekler
 Operators|Operatörler
 Clock and reset pins|Saat ve sıfırlama pinleri
 Maximum loads / drivers|En yüksek yük / sürücü sayısı
+Help|Yardım
+Help and user guide|Yardım ve kullanım rehberi
+Close help|Yardımı kapat
+First time here|İlk kez kullanıyorum
+Run your first experiment|İlk deneyimi yapmak istiyorum
+Use a local AI model|Yapay zekâyı nasıl kullanırım?
+Import a processor|İşlemci nasıl yüklenir?
+Choose optimization goals|Optimizasyon hedefleri ne anlama geliyor?
+Read your results|Sonuçları nasıl yorumlarım?
+Recover from an error|Bir hata aldım
+Status meanings|Durumlar ne anlama geliyor?
+What it means|Anlamı
+Technical terms|Teknik terimler
+Term|Terim
+Formal equivalence|Formel eşdeğerlik
+Synthesis|Sentez
+Counterexample|Karşı örnek
+Welcome to RTL AI Engine|RTL AI Engine'e hoş geldiniz
+Open beginner guide|Başlangıç rehberini aç
+Dismiss introduction|Tanıtımı kapat
+Prepare the ALU area experiment|ALU alan deneyini hazırla
+Prepare the faulty ALU check|Hatalı ALU kontrolünü hazırla
+Start with the 4-bit ALU|4 bitlik ALU ile başlayın
+The ALU performs small calculations. The area experiment compares prepared circuits. The faulty-candidate check shows an input where the outputs differ.|ALU küçük hesaplamalar yapar. Alan deneyi hazır devreleri karşılaştırır. Hatalı aday kontrolü, çıkışların hangi girişte ayrıldığını gösterir.
+RTL is the source description of a circuit. Start with a prepared block and compare the original circuit with a proposed change.|RTL, bir devrenin kaynak tarifidir. Hazır bir blok seçip özgün devreyi bir değişiklik önerisiyle karşılaştırın.
+The 4-bit ALU is a small calculation block. Prepare an area experiment, review the settings and start it. Open Area & Timing to compare the two circuits.|4 bitlik ALU küçük bir hesaplama bloğudur. Alan deneyini hazırlayın, ayarları inceleyin ve başlatın. İki devreyi karşılaştırmak için Alan ve Zamanlama ekranını açın.
+Load the installed models, check availability, then run a real inference test. Save a workflow with at least a generator. Select that workflow in the Optimization Studio.|Kurulu modelleri yükleyin, kullanılabilirliği denetleyin ve gerçek çıkarımı deneyin. En az bir Üretici atayıp iş akışını kaydedin. Optimizasyon Stüdyosu'nda bu iş akışını seçin.
+Choose a ZIP with Verilog or SystemVerilog. Discover the modules, choose the top and enable Inspect only for a processor. Run Inspect Design to create the hierarchy.|Verilog veya SystemVerilog içeren ZIP'i seçin. Modülleri keşfedin, üst modülü seçin ve işlemci için Yalnız inceleme'yi açın. Hiyerarşiyi oluşturmak için Tasarımı İncele'yi çalıştırın.
+Measure the reference before setting limits. Choose the value to improve and any limits the new circuit must satisfy. Applying a suggestion fills the form.|Sınırları belirlemeden önce referansı ölçün. İyileştirilecek değeri ve yeni devrenin uyması gereken sınırları seçin. Öneriyi uygulamak formu doldurur.
+Open Formal Verification for behavior and Area & Timing for measurements. A passed proof allows comparison. A smaller area or earlier data arrival can still involve a trade-off.|Davranış için Formel Doğrulama'yı, ölçümler için Alan ve Zamanlama'yı açın. Başarılı ispat karşılaştırmaya izin verir. Alan küçülürken verinin varışı gecikebilir.
+Open the job for its exact result. Check Environment for missing tools and free disk. A stopped proof has no equivalence verdict. On an idle desktop, Restart engine reconnects the local service.|Kesin sonucu iş kaydından okuyun. Eksik araç ve disk alanı için Ortam'ı açın. Yarıda kalan ispat eşdeğerlik kararı vermez. Uygulama boşta iken Motoru yeniden başlat düğmesi yerel bağlantıyı yeniler.
+The model is configured and has yet to be loaded.|Model yapılandırıldı ve henüz belleğe yüklenmedi.
+The model completed its call without making a proposal.|Model çağrıyı tamamladı ve öneri sunmaktan çekildi.
+The model output did not fit the required response format.|Model çıktısı beklenen yanıt biçimine uymadı.
+The indicated check passed within its stated scope.|İlgili kontrol, belirtilen kapsamda geçti.
+No accepted candidate improved the selected goal. The reference was kept.|Kabul edilen adaylardan hiçbiri seçilen hedefi iyileştirmedi. Referans korundu.
+Read the failed check. For an equivalence failure, open the counterexample to see which inputs produce different outputs.|Hangi kontrolün başarısız olduğunu okuyun. Eşdeğerlik hatasında karşı örnek, farklı çıkış üreten girişleri gösterir.
+The tool did not decide whether the two circuits agree.|Araç, iki devrenin aynı davranıp davranmadığına karar veremedi.
+The operation stopped at its time limit.|İşlem süre sınırına ulaştı.
+The measurement required to evaluate that objective is unavailable.|Bu hedefi değerlendirmek için gereken ölçüm mevcut değil.
+A tool, setup or input error prevented completion.|Araç, kurulum veya girdi hatası işlemin tamamlanmasını engelledi.
+The original circuit used for the comparison.|Karşılaştırmanın başlangıcındaki özgün devre.
+A proposed change to the circuit.|Devre için önerilen değişiklik.
+Turning the circuit description into a network of logic cells.|Devre tarifini birbirine bağlı mantık hücrelerine dönüştürme.
+The sum of the mapped cell areas in the chosen library.|Seçilen kütüphanede kullanılan mantık hücrelerinin toplam alanı.
+The measured arrival time of the signal under the configured timing conditions.|Ayarlanmış zamanlama koşullarında sinyalin hedefe ulaştığı süre.
+A mathematical check that the two circuit descriptions behave the same within the proof scope.|İki devre tarifinin tanımlı kapsamda aynı davrandığını matematiksel olarak kontrol etme.
+Inputs that reveal a difference between the original and changed circuit.|Özgün ve değiştirilen devre arasındaki farkı gösteren girişler.
+Power, performance and area. Check which quantities were actually measured.|Güç, performans ve alan. Sonuçta hangilerinin gerçekten ölçüldüğünü kontrol edin.
+A saved assignment of local models to tasks. Leave the profile default for the prepared ALU experiment.|Yerel modellerin görevlere kaydedilmiş dağılımı. Hazır ALU deneyi için profil varsayılanını kullanın.
+Choose what to improve. Area minimizes mapped cell area. Performance can target earlier data arrival.|İyileştirilecek değeri seçin. Alan modu hücre alanını azaltır. Performans modu verinin daha erken varmasını hedefleyebilir.
+Choose which timing quantity to compare. Earlier arrival and larger setup or hold margins are different goals.|Karşılaştırılacak zamanlama ölçüsünü seçin. Erken varış ile daha yüksek kurulum veya tutma payı farklı hedeflerdir.
+The largest allowed mapped cell area, in square micrometres.|Kabul edilen en büyük toplam hücre alanı, mikrometrekare cinsinden.
+The latest allowed signal arrival, in nanoseconds, under the same timing conditions.|Aynı zamanlama koşullarında kabul edilen en geç sinyal varışı, nanosaniye cinsinden.
+The minimum time margin before the receiving clock edge. A negative value indicates a setup violation.|Alıcı saat kenarından önce kalması gereken zaman payı. Eksi değer kurulum ihlalini gösterir.
+The minimum time margin after the receiving clock edge. A negative value indicates a hold violation.|Alıcı saat kenarından sonra kalması gereken zaman payı. Eksi değer tutma ihlalini gösterir.
+A power limit requires a comparable activity-based power measurement.|Güç sınırı için sinyal etkinliğine dayalı karşılaştırılabilir bir ölçüm gerekir.
+The maximum number of alternatives the engine may try.|Motorun deneyebileceği en fazla alternatif sayısı.
+The number of alternatives that may consume a real verification and measurement run.|Gerçek doğrulama ve ölçüm için değerlendirilebilecek en fazla alternatif sayısı.
+Try a prepared circuit first. Help is always available in the top bar.|Önce hazır bir devre deneyin. Yardıma üst çubuktan her zaman ulaşabilirsiniz.
 `.trim().split("\n").map(line => line.split("|")));

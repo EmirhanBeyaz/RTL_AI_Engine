@@ -72,6 +72,11 @@ def test_workbench_preference_requires_token_and_only_accepts_supported_language
     assert http(server, "POST", path, {"language": "de"})[0] == 400
     assert http(server, "POST", path, {"language": "tr"}) == (200, {"language": "tr"})
     assert http(server, "GET", path) == (200, {"language": "tr"})
+    assert http(server, "POST", path, {"help_seen": 1})[0] == 400
+    assert http(server, "POST", path, {"help_seen": True}, token=None)[0] == 401
+    assert http(server, "POST", path, {"help_seen": True}) == (200, {"language": "tr", "help_seen": True})
+    assert http(server, "POST", path, {"language": "en"}) == (200, {"language": "en", "help_seen": True})
+    assert http(server, "GET", path) == (200, {"language": "en", "help_seen": True})
 
 
 def test_local_objective_advice_excludes_unvalidated_settings():

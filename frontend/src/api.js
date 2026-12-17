@@ -114,6 +114,9 @@ export function createApi(onUnauthorized, fetcher = fetch) {
     async preferences(language) {
       return language === undefined ? request("workbench-preferences") : request("workbench-preferences", "POST", { language });
     },
+    async acknowledgeHelp() {
+      return request("workbench-preferences", "POST", { help_seen: true });
+    },
     async jobs() {
       const data = await request("jobs?limit=40");
       requireShape(Array.isArray(data?.jobs));

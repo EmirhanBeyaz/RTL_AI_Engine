@@ -6,6 +6,7 @@ import { inspector, workspace } from "./views.js";
 import { importPayload } from "./projects.js";
 import { isRemote, jobSettings } from "./integration.js";
 import { format, language, setLanguage, t } from "./i18n.js";
+import { helpGuide, welcomeGuide } from "./help.js";
 
 const els = Object.fromEntries(["topbar", "layout", "navigation", "workspace", "inspector", "statusbar", "announcement"]
   .map(name => [name, document.getElementById(name)]));
@@ -18,6 +19,7 @@ const state = {
   draft: {}, remoteData: {}, instanceDraft: {}, instancePreview: null, retryBusy: false,
   reference: {},
   modelDraft: {}, workflowDraft: {},
+  helpOpen: false, welcomeOpen: false,
   compact: false, hideInspector: false,
   inspectorWidth: 294,
 };
@@ -25,6 +27,7 @@ let session = 0;
 let pollTimer;
 let refreshing = false;
 let languageRevision = 0;
+let helpSeen = false;
 const submissionKeys = new Map();
 const api = createApi(() => disconnect(new ApiError(401, "AUTHENTICATION_REQUIRED")));
 const actions = {
@@ -45,6 +48,9 @@ const actions = {
   read: readIntegration, impact: previewImpact,
   importProject: registerProject,
   discoverProject: () => registerProject(true),
+  help: setHelp,
+  dismissWelcome,
+  startALU,
   desktopModels: change => readDesktopModels(change),
   desktopProbe: (id, inference) => readDesktopModels(null, id, inference),
   desktopDraft: (kind, value, redraw = false) => {
@@ -107,6 +113,8 @@ function render() {
         h("option", { value: "tr", selected: language() === "tr" }, "Türkçe")),
       h("span", { class: `connection ${ctx.connected && !ctx.error ? "online" : ""}` },
         ctx.connected ? ctx.error ? t("Attention required") : t("Engine connected") : t("Engine disconnected")),
+      h("button", { id: "open-help", type: "button", "aria-expanded": String(ctx.helpOpen),
+        "aria-controls": "workspace", onclick: () => setHelp(!state.helpOpen) }, t("Help")),
       button(ctx.hideInspector ? t("Show inspector") : t("Hide inspector"), actions.toggleInspector),
       ctx.connected && !ctx.desktop && button(t("Disconnect"), () => disconnect())));
   els.navigation.replaceChildren(
@@ -124,7 +132,8 @@ function render() {
           links)
         : h("section", { class: "nav-group" }, h("h2", { class: "group-label" }, t(title)), links);
     }));
-  els.workspace.replaceChildren(...workspace(ctx).flat(Infinity).filter(Boolean));
+  els.workspace.replaceChildren(...(state.helpOpen ? [helpGuide(ctx)] :
+    [state.welcomeOpen && welcomeGuide(ctx), ...workspace(ctx)]).flat(Infinity).filter(Boolean));
   els.inspector.replaceChildren(...inspector(ctx));
   const running = state.jobs.filter(live).length;
   els.statusbar.replaceChildren(h("span", { class: "status-mode" }, t("LOCAL WORKBENCH")),
@@ -141,7 +150,38 @@ function render() {
 
 function navigate(view, job = null, trial = null) {
   const target = href(view, job, trial);
+  const wasHelpOpen = state.helpOpen;
+  state.helpOpen = false;
   if (location.hash !== target) location.hash = target;
+  else if (wasHelpOpen) {
+    render();
+    els.workspace.focus();
+  }
+}
+
+function dismissWelcome() {
+  helpSeen = true;
+  state.welcomeOpen = false;
+  render();
+  if (state.connected) void api.acknowledgeHelp().catch(() => {});
+}
+
+function setHelp(open) {
+  state.helpOpen = open;
+  els.workspace.scrollTop = 0;
+  if (open && state.welcomeOpen) dismissWelcome();
+  else render();
+  document.getElementById(open ? "help-title" : "open-help")?.focus({ preventScroll: true });
+}
+
+function startALU(operation) {
+  const profile = state.profiles.find(item => item.name === "alu4" && item.operations.includes(operation));
+  if (!profile) return;
+  selectProfile(profile.name);
+  selectOperation(operation);
+  if (operation === "optimize") state.draft.mode = "area";
+  navigate("studio", state.route.job);
+  render();
 }
 
 function resetResult() {
@@ -154,6 +194,7 @@ window.addEventListener("hashchange", () => {
   const route = parseRoute(location.hash);
   const changed = route.job !== state.route.job;
   state.route = route;
+  state.helpOpen = false;
   if (changed) {
     resetResult();
     state.selectedJob = state.jobs.find(job => job.id === route.job) ?? null;
@@ -166,6 +207,9 @@ window.addEventListener("hashchange", () => {
 document.querySelector(".skip").addEventListener("click", event => {
   event.preventDefault();
   els.workspace.focus();
+});
+window.addEventListener("keydown", event => {
+  if (event.key === "Escape" && state.helpOpen) setHelp(false);
 });
 
 function disconnect(error = null) {
@@ -215,9 +259,13 @@ async function connect(token) {
     state.connected = true;
     selectProfile(profiles.find(item => item.name === state.profileName)?.name ?? profiles[0]?.name);
     if (state.desktop) void api.preferences().then(value => {
-      if (attempt !== session || selectedLanguage !== languageRevision) return;
-      if (selectedLanguage) void api.preferences(language()).catch(() => {});
-      else if (value.language) { setLanguage(value.language); render(); }
+      if (attempt !== session) return;
+      if (selectedLanguage === languageRevision) {
+        if (selectedLanguage) void api.preferences(language()).catch(() => {});
+        else if (value.language) setLanguage(value.language);
+      }
+      state.welcomeOpen = !helpSeen && value.help_seen !== true;
+      render();
     }).catch(() => {});
     await refresh(true);
   } catch (error) {

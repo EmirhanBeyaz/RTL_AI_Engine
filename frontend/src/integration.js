@@ -1,6 +1,7 @@
 import { t } from "./i18n.js";
 import { badge, button, code, h, note, pairs, panel, table } from "./components.js";
 import { errorText, number } from "./model.js";
+import { fieldHelp } from "./help.js";
 
 const metrics = {
   delay_ns: "Data arrival (ns)", critical_path_delay_ns: "Critical path delay (ns)",
@@ -12,13 +13,22 @@ const constraints = {
   min_setup_slack_ns: "Minimum setup slack (ns)", min_hold_slack_ns: "Minimum hold slack (ns)",
 };
 
+function fieldCaption(id, label) {
+  if (!fieldHelp[id]) return label;
+  return h("span", { class: "field-caption" }, label,
+    h("span", { class: "field-help", tabindex: "0", "aria-label": label, "aria-describedby": `help-${id}` }, "?",
+      h("span", { class: "field-tooltip", id: `help-${id}`, role: "tooltip" }, t(fieldHelp[id]))));
+}
+
 function select(id, label, options, value, update) {
-  return h("label", null, label, h("select", { id, onchange: event => update(event.target.value) },
+  return h("label", null, fieldCaption(id, label), h("select", { id, "aria-label": label,
+    "aria-describedby": fieldHelp[id] ? `help-${id}` : null, onchange: event => update(event.target.value) },
     options.map(([key, title]) => h("option", { value: key, selected: key === value }, t(title)))));
 }
 
 function input(id, label, value, update, min, max, step = "any", placeholder) {
-  return h("label", null, label, h("input", { id, type: "number", step, min, max, value, placeholder,
+  return h("label", null, fieldCaption(id, label), h("input", { id, type: "number", step, min, max, value, placeholder,
+    "aria-label": label, "aria-describedby": fieldHelp[id] ? `help-${id}` : null,
     oninput: event => update(event.target.value) }));
 }
 
