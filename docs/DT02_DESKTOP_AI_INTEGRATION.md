@@ -15,10 +15,11 @@
 
 | Alan | Sonuç | Kapsam |
 |---|---|---|
-| GTK/WebKitGTK ve yerel model yönetimi | PASS | Gerçek pencere, native ZIP seçici, 22 rota envanteri, yerel ayar ve workflow |
+| GTK/WebKitGTK ve yerel model yönetimi | PASS | İzole rc.5 penceresi, native ZIP seçici, Türkçe ve İngilizce 22 rota, yeniden başlatmada dil ve yerel workflow |
 | Qwen 0.5B CPU, 0.5B CUDA, 1.5B CUDA | PASS | Her biri sentetik JSON döndürdü. CUDA sırasıyla 25/25 ve 29/29 katman offload yaptı. |
 | GPU→CPU, kötü yerel endpoint, GPU iptal | PASS | 32 MiB VRAM sınırı GPU kabulünü durdurdu ve CPU çağrısı gerçekleşti. İptalde gözlenen test süreci ve VRAM salındı. |
 | CV32E40P, PicoRV32 | PASS | Native ZIP kaydı, seçilen üst modül, Yosys/Slang elaboration ve hiyerarşi. CV32E40P FPU=0, 29 HDL dosyası ve 25 elaborated instance. PicoRV32 üst modül `picorv32`. |
+| Ibex | PARTIAL | İki kaynakla ALU elaboration PASS. Core paketi `prim_assert_yosys_macros.svh` nedeniyle kaynak güvenlik denetiminde ERROR, elaboration NOT_RUN. |
 | Kullanıcı MUX, sıralı modeller | PASS | Qwen 1.5B analiz/inceleme ve Qwen 0.5B tipli aday çağrısı. Aday EQY, mapped proof ve bağ PASS. |
 | Kullanıcı MUX, optimizasyon | NO_IMPROVEMENT | Referans ve aday 15,694 µm² ve 0,334096 ns. Referans seçildi. ZIP reimport/sentez PASS ve lisans özeti korundu. |
 | Referans, öneri, kullanıcı değişikliği | PASS | Gerçek ölçümden taslak geldi. Öneri uygulaması iş başlatmadı. Kullanıcı alan sınırını düzenledi ve işi ayrıca başlattı. |
@@ -30,4 +31,8 @@
 
 Ham kanıt dizinleri `artifacts/dt02/` altındadır. `desktop-BOaOj8GU/run` native pencere, ZIP, kaynak ispatı, ölçüm ve SHA bağını içerir. `runtime-NDYAHuwy` ayrı sağlayıcı tanılarını içerir. İlk denemede model bağlamı yeterli gelmedi ve transport yapılmadan `PROVIDER_BUDGET_EXCEEDED` gözlendi. Kurulu modeller için 8192 token bağlamıyla tekrarlandı. İlk iptal istemcisi gövdeyle çağrı yapınca HTTP 400 aldı. Gövdesiz ayrı çağrıda kuyruk `CANCELLED` verdi ve GPU süreci kapandı.
 
-Hedefli Python ve JavaScript koşuları, disk kabulü ve sürüm paketi denetimi son makine kaydında yer alır. Ürün mimarisi deney altyapısı sağlar. Bilimsel yöntem seçimi açık. [Araştırma sözleşmesi](RESEARCH_CONTRACT.md)
+İlk masaüstü MUX koşusunda model tipli adayı doğrudan önerdi. Son rc.5 paketindeki bağımsız koşuda model `ABSTAIN` verdi ve açıkça etkinleştirilen yerel dönüşüm adayı üretti. İki aday da aynı alan ve varışı verdi. Son paket aday etiketini `VERIFIED_NO_IMPROVEMENT` ve seçimi referans olarak kaydetti. Hedef ekranındaki ayrı model çağrısı ölçüme bağlı bir öneri üretti. [Son paketin öneri ekranı](../downloads/rc.5/studio-advice.png)
+
+193 hedefli Python ve 24 JavaScript testi geçti. 341 CV32E40P dosya sağlaması ve rc.4 indirilebilir dosyaları doğrulandı. rc.5 aynı commit’ten iki kez üretilip byte düzeyinde karşılaştırıldı ve bağımlılıklar paylaşılarak ayrı ortamda açıldı. [rc.5 sağlama listesi](../downloads/rc.5/SHA256SUMS)
+
+Ürün mimarisi deney altyapısı sağlar. Bilimsel yöntem seçimi açık. [Araştırma sözleşmesi](RESEARCH_CONTRACT.md)

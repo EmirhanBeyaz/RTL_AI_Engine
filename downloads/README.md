@@ -1,5 +1,9 @@
 # Uygulama ve rehberi indirin
 
+DT-02 önizlemesi için [Ubuntu rc.5 paketini](rc.5/rtl-ai-engine-0.18.0-rc.5-ubuntu24.04-x86_64.tar.gz?raw=true), [sağlama listesini](rc.5/SHA256SUMS?raw=true) ve [Türkçe kullanım rehberini](../docs/DT02_KULLANIM.md) kullanın. İşlemci içe aktarma ve yerel AI kabulü kendi kapsamıyla kayıtlıdır. [DT-02 kabul kaydı](rc.5/acceptance.json)
+
+## rc.4 akademik sunum paketi
+
 | Dosya | Kullanım |
 |---|---|
 | [RTL AI Engine · Ubuntu 24.04 x86-64](rtl-ai-engine-0.18.0-rc.4-ubuntu24.04-x86_64.tar.gz?raw=true) | Masaüstü uygulaması, kaynak kod, örnekler ve deney kanıtları |

@@ -1,0 +1,324 @@
+{
+  "schema_version": 1,
+  "stage": "DT-02",
+  "status": "PARTIAL",
+  "release": {
+    "status": "PASS",
+    "version": "0.18.0-rc.5",
+    "source_commit": "a85a447bb4a8e0df991d89b9c82acc4253d1a590",
+    "sha256": "9b2291ee62f2e0aa5b58cb7098baf200013813ece2299acfdc58ba9a3b46ca71",
+    "files": 434,
+    "reproducible_builds": 2
+  },
+  "desktop": {
+    "status": "PASS",
+    "language_routes": {
+      "en": 22,
+      "tr": 22
+    },
+    "restart_language": "PASS",
+    "isolated_package": true
+  },
+  "processors": {
+    "cv32e40p_fpu0_zip": {
+      "status": "PASS",
+      "input_sha256": "1eb86442ada4d5d95eb66129286d98474cd6405307c176c9367c3ae92c4a2bc5",
+      "files": 29,
+      "revision_sha256": "7149d1ab96278fa16cee63a34b7700aa858aa8518e408e36f4c5f8cf8ffd405b",
+      "profile": "imported-62ed9ad2ff204c61b8ebfc73af0c7b55"
+    },
+    "cv32e40p_elaboration": {
+      "status": "PASS",
+      "job": "ba950eb6f8ea435c8f52bfa9eb438123",
+      "hkl_sha256": "410a7f5bb32a9ae53056efeb382a081b04e8eafa68070ece3c6763f279b6ce32",
+      "source_manifest": "df3582db52b02c954d337aaa74322c0fd8ddc0837d296c3b504a995b378e56dc"
+    },
+    "picorv32_zip": {
+      "status": "PASS",
+      "input_sha256": "a580f78a7a57a5defca84d13c928d345432843e7d6b3ea714fe5c81db8a15dbc",
+      "files": 1,
+      "revision_sha256": "86f22b0fc9e0451fd9045d018277b0035aee5840927eeb2c366f852aebf927c7",
+      "profile": "imported-57500ba7dcf04e468018712c903164c0"
+    },
+    "picorv32_elaboration": {
+      "status": "PASS",
+      "job": "57026c5dd524402db54545f6a8ad170d",
+      "hkl_sha256": "093a2a3a141457fcb1420686dc8caf9902478bb1dd834521dc34930d53643bd7",
+      "source_manifest": "cc0331fe60fc8f27e5e5dd293439892cf7b66caa18e780811a91388b1750c006"
+    }
+  },
+  "ibex": {
+    "alu": {
+      "status": "PASS",
+      "top": "ibex_alu",
+      "result_sha256": "27ac4a2dc7b3f8cb742465ecca0c904b6a19536e8022874a95ecc7b2b7f8c082",
+      "files": 2
+    },
+    "core": {
+      "status": "ERROR",
+      "reason": "UNSUPPORTED_RTL_DIRECTIVE",
+      "detail": "vendor/lowrisc_ip/ip/prim/rtl/prim_assert_yosys_macros.svh",
+      "elaboration": "NOT_RUN"
+    }
+  },
+  "provider_inference": {
+    "qwen05_cpu": {
+      "status": "PASS",
+      "response": {
+        "ready": true
+      },
+      "duration_s": 3.026893,
+      "tokens": 6,
+      "device": "cpu",
+      "observed_peak_vram_bytes": null
+    },
+    "qwen05_gpu": {
+      "status": "PASS",
+      "response": {
+        "ready": true
+      },
+      "duration_s": 7.439938,
+      "tokens": 6,
+      "device": "gpu",
+      "native_offload": {
+        "offloaded_layers": 25,
+        "total_layers": 25
+      },
+      "observed_peak_vram_bytes": 639631360,
+      "vram_release_observed": true
+    },
+    "qwen15_gpu": {
+      "status": "PASS",
+      "response": {
+        "ready": true
+      },
+      "duration_s": 6.774508,
+      "tokens": 6,
+      "device": "gpu",
+      "native_offload": {
+        "offloaded_layers": 29,
+        "total_layers": 29
+      },
+      "observed_peak_vram_bytes": 1398800384,
+      "vram_release_observed": true
+    }
+  },
+  "gpu_cpu_fallback": {
+    "status": "PASS",
+    "events": [
+      "RESOURCE_BUDGET_EXCEEDED",
+      "ABSTAIN",
+      "PASS"
+    ]
+  },
+  "gpu_cancel": {
+    "job_id": "aa86951576294f0aaab5f4b6f9ee2e79",
+    "status": "PASS",
+    "observed_gpu_mib": 16,
+    "queue_status": "CANCELLED",
+    "process_vram_released": true
+  },
+  "bad_local_endpoint": "LOCAL_ENDPOINT_UNAVAILABLE",
+  "studio_advice": {
+    "status": "PASS",
+    "screen": "studio-advice.png",
+    "source": "MODEL_CHOICE",
+    "power": "NOT_EVALUABLE",
+    "applied_before_manual_submission": true
+  },
+  "loaded_module": {
+    "source_workbench": {
+      "status": "PASS",
+      "origin": "typed_ai",
+      "native": "NO_IMPROVEMENT",
+      "selected": "reference",
+      "trials": [
+        {
+          "id": "reference",
+          "verdict": "PASS",
+          "eqy": null,
+          "mapped": "PASS",
+          "binding": "PASS",
+          "area_um2": 15.694,
+          "arrival_ns": 0.334096
+        },
+        {
+          "id": "candidate_0001",
+          "eqy": "PASS",
+          "mapped": "PASS",
+          "binding": "PASS",
+          "area_um2": 15.694,
+          "arrival_ns": 0.334096
+        }
+      ],
+      "calls": [
+        {
+          "role": "analysis",
+          "calls": [
+            {
+              "provider_id": "qwen15_cpu",
+              "model": "qwen-coder-demo",
+              "status": "PASS",
+              "transport_calls": 1,
+              "duration_seconds": 8.011532,
+              "input_tokens": 483,
+              "output_tokens": 80
+            }
+          ]
+        },
+        {
+          "role": "generate",
+          "calls": [
+            {
+              "provider_id": "qwen05_cpu",
+              "model": "qwen-review-demo",
+              "status": "PASS",
+              "transport_calls": 1,
+              "duration_seconds": 4.715477,
+              "input_tokens": 900,
+              "output_tokens": 38
+            }
+          ]
+        },
+        {
+          "role": "review",
+          "calls": [
+            {
+              "provider_id": "qwen15_cpu",
+              "model": "qwen-coder-demo",
+              "status": "PASS",
+              "transport_calls": 1,
+              "duration_seconds": 9.161507,
+              "input_tokens": 758,
+              "output_tokens": 50
+            }
+          ]
+        }
+      ],
+      "license_export": {
+        "LICENSE.txt": "1928205572bee4357affbb05f32695219c6bf104fedfc704f6a30f67727271ff"
+      },
+      "zip_reimport": "PASS",
+      "result_sha256": "de5bd68ec221f8ea7e57e0a4a58dba1be3783f4a9b1df5f49aa698468ba2029d"
+    },
+    "isolated_rc5_workbench": {
+      "status": "PASS",
+      "origin": "deterministic",
+      "native": "NO_IMPROVEMENT",
+      "selected": "reference",
+      "trials": [
+        {
+          "id": "reference",
+          "verdict": "PASS",
+          "eqy": null,
+          "mapped": "PASS",
+          "binding": "PASS",
+          "area_um2": 15.694,
+          "arrival_ns": 0.334096
+        },
+        {
+          "id": "candidate_0001",
+          "verdict": "VERIFIED_NO_IMPROVEMENT",
+          "eqy": "PASS",
+          "mapped": "PASS",
+          "binding": "PASS",
+          "area_um2": 15.694,
+          "arrival_ns": 0.334096
+        }
+      ],
+      "calls": [
+        {
+          "role": "analysis",
+          "calls": [
+            {
+              "provider_id": "qwen15_cpu",
+              "model": "qwen-coder-demo",
+              "status": "INVALID_RESPONSE",
+              "transport_calls": 1,
+              "duration_seconds": 8.467163,
+              "input_tokens": null,
+              "output_tokens": null
+            }
+          ]
+        },
+        {
+          "role": "generate",
+          "calls": [
+            {
+              "provider_id": "qwen05_cpu",
+              "model": "qwen-review-demo",
+              "status": "ABSTAIN",
+              "transport_calls": 1,
+              "duration_seconds": 4.198935,
+              "input_tokens": 836,
+              "output_tokens": 17
+            },
+            {
+              "provider_id": "native_baseline",
+              "model": null,
+              "status": "PASS",
+              "transport_calls": 0,
+              "duration_seconds": 0.000385,
+              "input_tokens": null,
+              "output_tokens": null
+            }
+          ]
+        },
+        {
+          "role": "review",
+          "calls": [
+            {
+              "provider_id": "qwen15_cpu",
+              "model": "qwen-coder-demo",
+              "status": "PASS",
+              "transport_calls": 1,
+              "duration_seconds": 8.381649,
+              "input_tokens": 694,
+              "output_tokens": 50
+            }
+          ]
+        }
+      ],
+      "license_export": {
+        "LICENSE.txt": "1928205572bee4357affbb05f32695219c6bf104fedfc704f6a30f67727271ff"
+      },
+      "zip_reimport": "PASS",
+      "result_sha256": "85cdba4d7caf2c6ec15ac69f649cae4b954c67377befada8004a1427df21c899"
+    },
+    "remote_source_authorization": "REJECTED"
+  },
+  "regression": {
+    "python_passed": 193,
+    "javascript_passed": 24,
+    "cv32e40p_files_verified": 341,
+    "rc4": "PASS",
+    "full": "BLOCKED",
+    "full_required_bytes": 4250000000,
+    "full_available_bytes_at_check": 2691039232,
+    "historical_metadata": {
+      "status": "ERROR",
+      "known_count": 6,
+      "full_reaudit": "NOT_RUN"
+    }
+  },
+  "open": {
+    "full_core_rtl_to_mapped": "PARTIAL",
+    "multicore": "PARTIAL",
+    "feedback_82_bit": "PARTIAL",
+    "cg_c": "PARTIAL",
+    "activity_based_power": "NOT_RUN",
+    "physical_signoff": "NOT_RUN",
+    "native_vendor_cloud": "NOT_RUN",
+    "os_credential_store": "NOT_RUN",
+    "windows_exe": "NOT_RUN",
+    "research_method": "UNSELECTED"
+  },
+  "evidence_directories": [
+    "artifacts/dt02/rc5-x2hEOf0i",
+    "artifacts/dt02/desktop-BOaOj8GU/run",
+    "artifacts/dt02/runtime-NDYAHuwy",
+    "artifacts/dt02/cancel-U4xYZ4Ej",
+    "artifacts/dt02/routes-0mO76ufx",
+    "artifacts/dt02/ibex-UFCgXz5l"
+  ]
+}
