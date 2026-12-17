@@ -319,7 +319,7 @@ def _outcome(report, root):
             "result": result, "artifacts": artifacts, "sources": sources}
 
 
-def _selected_export(config, report, env):
+def _selected_export(config, report, env, *, notices=()):
     if report["status"] not in {"IMPROVED", "NO_IMPROVEMENT"} or not report.get("best"):
         return {"status": "NOT_RUN", "reason": "NO_ACCEPTED_SELECTION"}
     name = report["best"]["name"]
@@ -346,7 +346,7 @@ def _selected_export(config, report, env):
         snapshot = SourceSnapshot(manifest["prefix"], source, hashes, trial["source_sha256"])
         if not snapshot.unchanged(folder):
             raise ValueError("Selected snapshot changed")
-        receipt = _export(EDARunner(config, folder, env=env), snapshot, True)
+        receipt = _export(EDARunner(config, folder, env=env), snapshot, True, notices=notices)
         return {"status": "PASS", **receipt}
     except ExecutionStopped:
         raise
@@ -356,8 +356,10 @@ def _selected_export(config, report, env):
 
 def imported_profile(record, manifest, inputs):
     settings = record["configuration"]
+    inspections = settings.get("inspect_only", False)
     return JobProfile(name=record["id"], manifest=manifest, routes_path=None, target=settings["target"],
-                      operations=("inspect", "optimize"), limits=Limits(1, 70, 30, 1),
+                      operations=("inspect",) if inspections else ("inspect", "optimize"),
+                      limits=Limits(1, 120 if inspections else 70, 30, 1),
                       policy=ConstrainedMinimum(AREA), inputs=inputs,
                       digest=fingerprint([record["id"], record["revision_sha256"], sorted(inputs.values())]),
                       remote=False, top=settings["top"], parameters=settings["parameters"], routing=None,
@@ -371,12 +373,15 @@ class JobEngine:
         self.store = store
         self.projects = None
         self.desktop_advice = desktop_advice
+        self.desktop_models = None
 
     def all_profiles(self):
         return self.profiles | self.projects.profiles() if self.projects else self.profiles
 
     def catalog(self):
+        workflows = self.desktop_models.listing()["workflows"] if self.desktop_models else []
         return [{"name": p.name, **({"display_name": p.display_name, "origin": "user_import"} if p.imported else {}),
+                 **({"desktop_workflows": workflows} if workflows and "optimize" in p.operations and not p.routes_path else {}),
                  "operations": p.operations, "target_file": p.target,
                  "profile_sha256": p.digest, "optimize_requires_remote_source": p.remote,
                  "top": p.top, "parameters": dict(p.parameters),
@@ -397,7 +402,7 @@ class JobEngine:
 
     def request(self, data):
         fields = {"profile", "operation", "allow_remote_source", "objective_policy", "budget", "model_provider", "provider_budget",
-                  "instance_request", "preview_sha256", "export_selected"}
+                  "instance_request", "preview_sha256", "export_selected", "desktop_workflow"}
         if (not isinstance(data, dict) or set(data) - fields or type(data.get("profile")) is not str
                 or type(data.get("operation")) is not str or type(data.get("allow_remote_source", False)) is not bool):
             raise ValueError("INVALID_JOB_REQUEST")
@@ -418,6 +423,13 @@ class JobEngine:
             raise ValueError("INVALID_INSTANCE_REQUEST")
         remote = operation == "optimize" and profile.remote
         selection = set(data) & {"model_provider", "provider_budget"}
+        workflow = data.get("desktop_workflow")
+        if "desktop_workflow" in data:
+            if (operation != "optimize" or self.desktop_models is None or selection or profile.routes_path
+                    or not isinstance(workflow, str) or not profile.unchanged()):
+                raise ValueError("DESKTOP_WORKFLOW_UNAVAILABLE")
+            generator, routes, workflow_sha = self.desktop_models.resolve(workflow)
+            routes.describe(generator, False)
         if selection:
             if operation != "optimize" or not profile.routing or profile.routing["schema_version"] != 2 or not profile.unchanged():
                 raise ValueError("PROVIDER_SELECTION_UNAVAILABLE")
@@ -437,6 +449,8 @@ class JobEngine:
         request = {"profile": profile.name, "profile_sha256": profile.digest,
                    "operation": operation, "allow_remote_source": remote}
         request.update({key: data[key] for key in selection})
+        if workflow is not None:
+            request.update(desktop_workflow=workflow, desktop_workflow_sha256=workflow_sha)
         if "export_selected" in data:
             if operation != "optimize" or data["export_selected"] is not True:
                 raise ValueError("EXPORT_SELECTION_UNAVAILABLE")
@@ -521,6 +535,8 @@ class JobEngine:
                 if AREA not in metrics or ARRIVAL not in metrics:
                     continue
                 record.update(status="MEASURED", metrics=metrics, job_id=row["id"], measured_utc=row["finished_utc"],
+                              timing_diagnostics={key: measured["metrics"][key] for key in ("wns_ns", "tns_ns")
+                                                  if key in measured["metrics"] and type(measured["metrics"][key]) in (int, float)},
                               mapped_cells=measured["metrics"].get("technology_cell_count"),
                               ports=len(reference.get("analysis", {}).get("ports", {})),
                               source_sha256=reference["source_sha256"], result_sha256=outcome["result"]["sha256"])
@@ -571,6 +587,72 @@ class JobEngine:
         return {"status": "PASS", "objective": advice["objective"], "scope": "UNTRUSTED_ADVICE",
                 "model": analyst.identity.model, "source_sha256": reference["source_sha256"]}
 
+    def studio_advice(self, data, queue):
+        modes = ("area", "performance", "balanced", "custom", "pareto")
+        if (not isinstance(data, dict) or set(data) - {"profile", "workflow", "goal"}
+                or not isinstance(data.get("profile"), str) or data.get("goal") not in (*modes, None)
+                or ("workflow" in data and not isinstance(data["workflow"], str))):
+            raise ValueError("INVALID_STUDIO_ADVICE_REQUEST")
+        reference = self.baseline(data["profile"], queue)
+        if reference["status"] != "MEASURED":
+            raise ValueError("BASELINE_ADVICE_UNAVAILABLE")
+        profile = self.all_profiles()[data["profile"]]
+        if not profile.allow_objective_override:
+            raise ValueError("BASELINE_ADVICE_UNAVAILABLE")
+        metrics = reference["metrics"]
+        policy = profile.policy.describe()
+        limits = reference["timing_limits"]
+        profile_area = policy.get("constraints", {}).get("max_area_um2", policy.get("max_area_um2"))
+        area = metrics[AREA]
+        arrival = metrics[ARRIVAL]
+        delay_limit = limits.get("max_delay_ns", arrival)
+        profile_area = area if profile_area is None else profile_area
+        choices = {"mode": (*modes, "abstain"), "area_bound": ("profile", "measured"),
+                   "arrival_bound": ("profile", "measured"), "effort": ("one", "profile")}
+        goal = data.get("goal") or ("performance" if policy.get("metric") == ARRIVAL else "area")
+        default = {"mode": goal, "area_bound": "profile", "arrival_bound": "profile", "effort": "one"}
+        selected = default
+        status, calls, identity = "NOT_RUN", [], None
+        route = None
+        if "workflow" in data and self.desktop_models:
+            _, routes, _ = self.desktop_models.resolve(data["workflow"])
+            route = (routes.tasks or {}).get("analysis")
+        elif profile.routes_path:
+            _, routes = load_model_routes(profile.routes_path)
+            route = (routes.tasks or {}).get("analysis")
+        if route is None and (lock := self._desktop_analyst_lock()):
+            local = ManagedLlama(lock, device="cpu", context=4096, threads=4, quantization="Q4_K_M", max_ram_bytes=3 * 2**30)
+            route = ProviderChain((("desktop_analysis", local, None),),
+                                  UsageLedger(ProviderLimits(calls=1, call_seconds=27)), set(), task="analysis")
+        if route and route.locations == {Location.LOCAL}:
+            DiskReserve(queue.root).check()
+            identity = route.identity.model
+            try:
+                response = route.recommend_settings({"user_goal": goal, "metrics": metrics, "profile": policy,
+                    "bounds": limits, "verified_stage": reference["stage"], "clock": reference["clock"],
+                    "parameters": reference["parameters"], "ports": reference.get("ports"),
+                    "source_files": reference["source_file_count"], "eligible_options": choices,
+                    "budgets": {"candidates": profile.limits.candidates, "eda": profile.limits.eda_evaluations}},
+                    choices, ExecutionBudget(time.monotonic() + 32, Event()))
+                status = "ABSTAIN" if response["mode"] == "abstain" else "PASS"
+                if status == "PASS":
+                    selected = response
+            except (ExecutionStopped, ProviderError) as error:
+                status = getattr(error, "code", getattr(error, "status", "ERROR"))
+            calls = route.last_calls
+        count = 1 if selected["effort"] == "one" else profile.limits.candidates
+        eda = 1 if selected["effort"] == "one" else (profile.limits.eda_evaluations or profile.limits.candidates)
+        fields = {"mode": selected["mode"],
+                  "max_area_um2": min(profile_area, area) if selected["area_bound"] == "measured" else profile_area,
+                  "max_delay_ns": min(delay_limit, arrival) if selected["arrival_bound"] == "measured" else delay_limit,
+                  "min_setup_slack_ns": limits.get("min_worst_slack_ns", 0),
+                  "min_hold_slack_ns": limits.get("min_hold_worst_slack_ns", 0),
+                  "candidates": count, "eda": eda}
+        return {"status": status, "origin": "MODEL_CHOICE" if status == "PASS" else "MEASURED_FALLBACK",
+                "model": identity, "settings": fields, "choices": selected, "calls": calls,
+                "power": "NOT_EVALUABLE", "source_sha256": reference["source_sha256"], "stage": reference["stage"],
+                "clock": reference["clock"], "job_id": reference["job_id"]}
+
     def execute(self, request, root, cancel):
         profile = self.all_profiles().get(request["profile"])
         if profile is None or profile.digest != request["profile_sha256"] or not profile.unchanged():
@@ -597,7 +679,15 @@ class JobEngine:
             elif operation == "optimize":
                 policy, limits = _job_optimization(profile, request)
                 routes = None
-                if profile.routes_path:
+                if "desktop_workflow" in request:
+                    try:
+                        if self.desktop_models is None:
+                            raise ValueError("DESKTOP_WORKFLOW_UNAVAILABLE")
+                        provider, routes, _ = self.desktop_models.resolve(request["desktop_workflow"], request["desktop_workflow_sha256"])
+                        routes.describe(provider, False)
+                    except (OSError, ValueError):
+                        return {"native_status": "NOT_RUN", "error_code": "DESKTOP_WORKFLOW_CHANGED"}
+                elif profile.routes_path:
                     provider, routes = load_model_routes(profile.routes_path, request.get("model_provider"))
                     if "provider_budget" in request:
                         provider.restrict(request["provider_budget"])
@@ -616,12 +706,15 @@ class JobEngine:
                                   closed_import=profile.imported)
                 if request.get("export_selected"):
                     _stage(root, "export_reimport")
-                    report["export"] = _selected_export(config, report, env)
+                    notice_root = profile.manifest.parent / "notices"
+                    notices = [(path.relative_to(notice_root).as_posix(), path, digest)
+                               for path, digest in profile.inputs.items() if profile.imported and path.is_relative_to(notice_root)]
+                    report["export"] = _selected_export(config, report, env, notices=notices)
                     save_json(Path(report["result_path"]), report)
             elif not profile.unchanged():
                 return {"native_status": "NOT_RUN", "error_code": "PROFILE_CHANGED"}
             elif operation == "inspect":
-                report = inspect_design(config, output, target_file=profile.target, env=env)
+                report = inspect_design(config, output, target_file=profile.target, env=env, summarize_structure=profile.imported)
                 if profile.inspection_receipt and report["status"] == "PASS":
                     raw = profile.inspection_receipt.read_bytes()
                     if not profile.unchanged() or hashlib.sha256(raw).hexdigest() != profile.inputs[profile.inspection_receipt]:

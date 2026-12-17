@@ -1,0 +1,12 @@
+{
+  "release": "b12753",
+  "server": ".tools/llama-b12753-cuda128/llama-b12753/llama-server",
+  "archive": ".tools/llama-b12753-cuda128/llama-b12753-bin-ubuntu-cuda-12.8-x64.tar.gz",
+  "sha256": "1b39c5dedfb74a1cdc0f18798f31787fd012d9e9f60fa9d8f0e4cb4d3c4af002",
+  "libraries": {
+    "root": ".tools/llama-b12753-cuda128/dependencies",
+    "archive": ".tools/llama-b12753-cuda128/cudart-llama-b12753-bin-ubuntu-cuda-12.8-x64.tar.gz",
+    "search": "cudart-llama-b12753-bin-ubuntu-cuda-12.8-x64",
+    "sha256": "e368076a3d44385d68c06316bd457cc20eda682893a7e79e907941e24a98fd63"
+  }
+}

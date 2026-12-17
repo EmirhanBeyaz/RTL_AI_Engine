@@ -203,6 +203,8 @@ def setup(args):
         for name in ("oss-cad-suite", "opensta", "nangate45", "sv2v"):
             link_if_missing(PROJECT / ".tools" / name, source / ".tools" / name)
         link_if_missing(PROJECT / "third_party/cv32e40p", source / "third_party/cv32e40p")
+        if (source / ".tools/demo-models").is_dir():
+            link_if_missing(PROJECT / ".tools/desktop-model-assets", source / ".tools")
     python = environment / "bin/python"
     if not python.is_file():
         DiskReserve(PROJECT).check(100_000_000)

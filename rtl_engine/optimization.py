@@ -26,6 +26,7 @@ from .hierarchy import map_source_changes
 from .lint_policy import lint_accepted
 from .measurement_policy import attach
 from .model_routes import ModelRoutes
+from .provider_policy import ProviderChain
 from .objectives import ObjectivePlan, Observation, decide
 from .orchestration import advisory_event, critique_consensus
 from .region_transformations import DETERMINISTIC_REGIONS, DIVERSITY_FORMATS, GUIDED_REGIONS, TYPED_REGIONS
@@ -348,8 +349,15 @@ def optimize(config, target_file, provider, policy: RankingPolicy | ObjectivePla
              *, strategy: SearchStrategy | None = None, cancel=None, allow_remote_source=False,
              model_routes: ModelRoutes | None = None, closed_import=False):
     """Evaluate independent proposals against one frozen reference and tool recipe."""
-    if closed_import and (type(provider) is not DeterministicRegionProvider or model_routes is not None):
-        raise ValueError("Closed imports require the native region transformation provider")
+    if closed_import and not (type(provider) is DeterministicRegionProvider and model_routes is None):
+        generators = (provider, model_routes.repair if model_routes else None)
+        if (not isinstance(provider, ProviderChain) or model_routes is None or not model_routes.orchestration
+                or model_routes.describe(provider, False)["mode"] != "LOCAL"
+                or any(not isinstance(chain, ProviderChain) or
+                       any(type(member) is not DeterministicRegionProvider and
+                           getattr(member, "proposal_format", None) != TYPED_REGIONS for _, member, _ in chain.entries)
+                       for chain in generators if chain is not None)):
+            raise ValueError("Closed imports require local, typed region transformations")
     config = deepcopy(config)
     target = relative_path(target_file, "optimization target")
     if config.measurement is None or target not in config.reference.files:

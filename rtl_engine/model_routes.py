@@ -148,7 +148,7 @@ def load_model_routes(path, choice=None):
     return generator, routes
 
 
-def _load_managed_routes(config, base, choice):
+def _load_managed_routes(config, base, choice, *, private=False):
     pattern = r"[A-Za-z][A-Za-z0-9_-]{0,63}"
     options = {"schema_version", "providers", "roles", "generator_choices", "budget", "fallback_on", "allow_remote_fallback",
                "review_seconds", "orchestration", "critics"}
@@ -174,16 +174,24 @@ def _load_managed_routes(config, base, choice):
         prices = parse_prices(settings.pop("prices", None))
         per_model = settings.pop("budget", None)
         if settings.get("adapter") == "llama_cpp_managed":
-            if set(settings) - {"adapter", "lock", "device", "context_tokens", "threads", "quantization", "proposal_format",
-                                "gpu_layers", "max_ram_bytes", "max_vram_bytes"}:
+            allowed = {"adapter", "lock", "device", "context_tokens", "threads", "quantization", "proposal_format",
+                       "gpu_layers", "max_ram_bytes", "max_vram_bytes"}
+            if private:
+                allowed.add("managed_lock")
+            if set(settings) - allowed:
                 raise ValueError("Invalid managed runtime fields")
             try:
-                path = (base / settings["lock"]).resolve(strict=True)
-                with path.open("rb") as stream:
-                    data = stream.read(16385)
-                if len(data) > 16384:
-                    raise ValueError("Managed runtime lock exceeds its size limit")
-                provider = ManagedLlama(json.loads(data), device=settings.get("device", "cpu"), context=settings.get("context_tokens", 4096),
+                path = None
+                if private and "managed_lock" in settings:
+                    lock = settings["managed_lock"]
+                else:
+                    path = (base / settings["lock"]).resolve(strict=True)
+                    with path.open("rb") as stream:
+                        data = stream.read(16385)
+                    if len(data) > 16384:
+                        raise ValueError("Managed runtime lock exceeds its size limit")
+                    lock = json.loads(data)
+                provider = ManagedLlama(lock, device=settings.get("device", "cpu"), context=settings.get("context_tokens", 4096),
                                         threads=settings.get("threads", 4), quantization=settings["quantization"],
                                         proposal_format=settings.get("proposal_format"), gpu_layers=settings.get("gpu_layers"),
                                         max_ram_bytes=settings.get("max_ram_bytes"), max_vram_bytes=settings.get("max_vram_bytes"))

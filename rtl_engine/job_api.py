@@ -7,7 +7,7 @@ import re
 import secrets
 from shutil import disk_usage
 import signal
-from threading import Event
+from threading import BoundedSemaphore, Event
 from urllib.parse import parse_qs, urlsplit
 
 from .instance_optimization import SCHEMA as INSTANCE_SCHEMA, preview as instance_preview
@@ -15,7 +15,8 @@ from .experiment_store import ExperimentStore
 from .eda_runner import PROJECT
 from .job_queue import JobConflict, JobQueue, QueueFull
 from .execution import DiskReserveError, save_json
-from .imported_projects import IMPORT_BODY_LIMIT, ProjectImportError, ProjectRegistry
+from .imported_projects import IMPORT_BODY_LIMIT, MAX_FILE, MAX_FILES, MAX_SOURCE, ProjectImportError, ProjectRegistry, parse_project
+from .desktop_models import DesktopModels
 from .job_service import JobEngine, imported_profile, load_job_profiles, read_artifact
 from .region_transformations import FAMILY_GUIDANCE
 from .local_model import hardware
@@ -24,6 +25,7 @@ from .physical_route import validate_physical_report
 
 JOB_ID = re.compile(r"[0-9a-f]{32}")
 MAX_BODY = 8192
+PROJECT_UPLOADS = BoundedSemaphore(2)
 ASSET = re.compile(r"/workbench/src/[a-z][a-z0-9-]*\.(js|css)")
 
 
@@ -72,7 +74,7 @@ class JobHandler(BaseHTTPRequestHandler):
 
     def body(self, limit=MAX_BODY):
         size = self.headers.get_all("Content-Length", [])
-        if (len(size) != 1 or not re.fullmatch(r"[0-9]{1,7}", size[0])
+        if (len(size) != 1 or not re.fullmatch(r"[0-9]{1,10}", size[0])
                 or self.headers.get("Transfer-Encoding") or self.headers.get_content_type() != "application/json"):
             raise RequestError(400, "INVALID_JSON_BODY")
         if not 0 < int(size[0]) <= limit:
@@ -134,6 +136,14 @@ class JobHandler(BaseHTTPRequestHandler):
             return self.send_json(200, {"schema_version": 1, "profiles": self.server.engine.provider_catalog()})
         if url.path == "/v1/provider-health" and self.command == "POST":
             return self.send_json(200, self.server.engine.provider_health(self.body()))
+        if url.path in {"/v1/desktop-models", "/v1/desktop-model-probe"}:
+            models = getattr(self.server.engine, "desktop_models", None)
+            if models is None:
+                raise RequestError(404, "DESKTOP_MODELS_UNAVAILABLE")
+            if url.path == "/v1/desktop-model-probe":
+                return self.send_json(200, models.probe(self.body()))
+            result = models.listing() if self.command == "GET" else models.change(self.body())
+            return self.send_json(200, result)
         if url.path == "/v1/timing-analysis" and self.command == "GET":
             report = getattr(self.server, "timing_report", None)
             if report is None:
@@ -174,13 +184,25 @@ class JobHandler(BaseHTTPRequestHandler):
                     raise RequestError(400, str(error)) from error
                 return self.send_json(200, impact)
             raise RequestError(404, "ROUTE_NOT_FOUND")
-        if url.path == "/v1/projects":
+        if url.path in {"/v1/projects", "/v1/project-preflight"}:
             engine = self.server.engine
-            if engine.projects is None:
-                raise RequestError(404, "PROJECT_IMPORT_UNAVAILABLE")
             if self.command == "GET":
+                if url.path == "/v1/project-preflight":
+                    return self.send_json(200, {"files": MAX_FILES, "file_bytes": MAX_FILE, "source_bytes": MAX_SOURCE})
+                if engine.projects is None:
+                    raise RequestError(404, "PROJECT_IMPORT_UNAVAILABLE")
                 return self.send_json(200, {"projects": engine.projects.all()})
-            return self.send_json(201, {"project": engine.projects.create(self.body(IMPORT_BODY_LIMIT), engine.profiles)})
+            if not PROJECT_UPLOADS.acquire(blocking=False):
+                raise RequestError(429, "PROJECT_UPLOAD_BUSY")
+            try:
+                body = self.body(IMPORT_BODY_LIMIT)
+                if url.path == "/v1/project-preflight":
+                    return self.send_json(200, parse_project(body, preview=True))
+                if engine.projects is None:
+                    raise RequestError(404, "PROJECT_IMPORT_UNAVAILABLE")
+                return self.send_json(201, {"project": engine.projects.create(body, engine.profiles)})
+            finally:
+                PROJECT_UPLOADS.release()
         if url.path == "/v1/algorithms" and self.command == "GET":
             return self.send_json(200, {"schema_version": 1, "research_method": "UNSELECTED",
                 "scope": "Slang elaborated combinational expressions",
@@ -219,6 +241,8 @@ class JobHandler(BaseHTTPRequestHandler):
                 raise RequestError(400, str(error) if str(error) in {"INVALID_BASELINE_ADVICE_REQUEST", "PROFILE_CHANGED"}
                                    else "BASELINE_ADVICE_UNAVAILABLE") from None
             return self.send_json(200, value)
+        if url.path == "/v1/studio-advice" and self.command == "POST":
+            return self.send_json(200, self.server.engine.studio_advice(self.body(), queue))
         if url.path == "/v1/workbench-preferences" and self.server.workbench:
             path = queue.root / "workbench-preferences.json"
             if self.command == "GET":
@@ -343,6 +367,8 @@ def serve(profiles_path, state_root, db, port, *, workbench=False, timing_report
 
     with create_server(port, token, engine, None, workbench=workbench) as server:
         state_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if desktop is not None:
+            engine.desktop_models = DesktopModels(state_root.resolve())
         engine.projects = ProjectRegistry(state_root.resolve() / "projects", imported_profile)
         if doctor_report is not None:
             with doctor_report.open("rb") as stream:

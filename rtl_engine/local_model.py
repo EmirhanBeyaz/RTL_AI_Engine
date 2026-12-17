@@ -64,12 +64,33 @@ def hardware():
             "cuda_status": "DETECTED" if gpus else "UNAVAILABLE", "gpus": gpus}
 
 
-def pinned_file(name):
+def asset_path(name):
     if not isinstance(name, str):
         raise ValueError("Invalid model package path")
-    path = (PROJECT / name).resolve(strict=True)
-    if not path.is_relative_to(PROJECT / ".tools") or not path.is_file():
-        raise ValueError("Managed model assets must exist inside the project's .tools directory")
+    tools = PROJECT / ".tools"
+    logical = PROJECT / name
+    if not logical.is_relative_to(tools) or ".." in logical.parts:
+        raise ValueError("Managed model assets must use .tools paths")
+    relative = logical.relative_to(tools)
+    if not relative.parts or relative.parts[0] == "desktop-model-assets":
+        raise ValueError("The shared asset directory is an installation detail")
+    shared = tools / "desktop-model-assets"
+    roots = (tools, shared.resolve(strict=True)) if shared.is_symlink() else (tools,)
+    for root in roots:
+        try:
+            path = (root / relative).resolve(strict=True)
+        except FileNotFoundError:
+            continue
+        if not path.is_relative_to(root):
+            raise ValueError("Managed model asset leaves the configured directory")
+        return path
+    raise FileNotFoundError("Managed model asset is missing")
+
+
+def pinned_file(name):
+    path = asset_path(name)
+    if not path.is_file():
+        raise ValueError("Managed model asset must be a regular file")
     return path
 
 
@@ -79,7 +100,8 @@ def validate_model_assets(lock):
         if sha256(pinned_file(section[field])) != section["sha256"]:
             raise ValueError("Local model or runtime package differs from the pinned digest")
     location = pinned_file(runtime["server"]).parent.parent
-    server_member = Path(runtime["server"]).relative_to(location.relative_to(PROJECT)).as_posix()
+    server = Path(runtime["server"])
+    server_member = server.relative_to(server.parent.parent).as_posix()
     checked_server = validate_runtime_archive(runtime, location, server_member)
     if not checked_server:
         raise ValueError("Pinned archive does not contain the selected executable")
@@ -118,8 +140,8 @@ def library_directory(lock, *, search=True):
     libraries = lock["runtime"].get("libraries")
     if libraries is None:
         return None
-    path = (PROJECT / libraries["root"]).resolve(strict=True)
-    if not path.is_relative_to(PROJECT / ".tools") or not path.is_dir() or ":" in str(path):
+    path = asset_path(libraries["root"])
+    if not path.is_dir() or ":" in str(path):
         raise ValueError("Managed runtime libraries must be inside the project's .tools directory")
     target = (path / libraries.get("search", ".")).resolve(strict=True) if search else path
     if not target.is_relative_to(path) or not target.is_dir() or ":" in str(target):

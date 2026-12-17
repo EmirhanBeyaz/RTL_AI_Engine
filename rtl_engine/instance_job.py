@@ -1,6 +1,7 @@
 """Run an approved native instance edit through the product's strict EDA gates."""
 from dataclasses import replace
 from datetime import datetime, timezone
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -91,7 +92,7 @@ def _materialize(runner, bundle, request):
     return source_set({"root": str(directory), "files": ["specialized.v"]}, directory)
 
 
-def _export(runner, snapshot, accepted, label="design"):
+def _export(runner, snapshot, accepted, label="design", *, notices=()):
     folder = runner.directory / (label + "-source-export")
     config = replace(runner.config, parameters=runner.parameters_for(snapshot))
     binding = export_project(config, snapshot.sources, folder)
@@ -102,6 +103,17 @@ def _export(runner, snapshot, accepted, label="design"):
         raise ExecutionStopped("TIMEOUT")
     if reimport["status"] != "PASS":
         raise ValueError("EXPORT_REIMPORT_FAILED")
+    notice_hashes = {}
+    for name, source, digest in notices:
+        destination = folder / "notices" / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        data = source.read_bytes()
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError("EXPORT_LICENSE_CHANGED")
+        destination.write_bytes(data)
+        notice_hashes[name] = digest
+    if notice_hashes:
+        save_json(folder / "license-inventory.json", notice_hashes)
     path = runner.directory / (label + "-export.zip")
     with ZipFile(path, "x", ZIP_DEFLATED) as packed:
         for file in sorted(folder.rglob("*")):
@@ -109,7 +121,8 @@ def _export(runner, snapshot, accepted, label="design"):
                 packed.write(file, file.relative_to(folder))
     return {"path": path.name, "sha256": sha256(path), "reimport": reimport["status"],
             "snapshot_sha256": snapshot.digest, "selection_accepted": accepted,
-            "parameters_at_elaboration": runner.config.parameters}
+            "parameters_at_elaboration": runner.config.parameters,
+            **({"license_files": notice_hashes} if notice_hashes else {})}
 
 
 def run_instance_job(config, policy, limits, bundle, impact, request, store, root, budget, env, current):
